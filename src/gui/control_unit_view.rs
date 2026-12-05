@@ -5,6 +5,33 @@ use crate::machine::{Definition, FETCH, Machine, MicroOp, Opcode};
 
 const MICRO_STEP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F11);
 
+// Every micro step but the bus transfers and the CPU's; the ones only some machines use show
+// with their set.
+pub const BUTTONS: [MicroOp; 22] = [
+    MicroOp::PcToAb,
+    MicroOp::PcToDb,
+    MicroOp::DbToIns,
+    MicroOp::InsToMc,
+    MicroOp::InsToAb,
+    MicroOp::InsToDb,
+    MicroOp::DbToAb,
+    MicroOp::InsToPc,
+    MicroOp::InsToPcIfZero,
+    MicroOp::InsToPcIfNonNegative,
+    MicroOp::InsToPcIfNegative,
+    MicroOp::InsToPcIfCarry,
+    MicroOp::InsToPcIfZeroFlag,
+    MicroOp::ReturnToDb,
+    MicroOp::AbToPc,
+    MicroOp::AbLast,
+    MicroOp::PcInc,
+    MicroOp::PcIncIfZero,
+    MicroOp::PcIncIfPositive,
+    MicroOp::PcIncIfNegative,
+    MicroOp::McZero,
+    MicroOp::Stop,
+];
+
 // Returns a message for the status bar when a recording ends.
 pub fn show(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
     ui.heading("Control Unit");
@@ -28,23 +55,7 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
     }
 
     // The buttons come before the list, so they stay put while it changes length.
-    micro_buttons(
-        ui,
-        machine,
-        &[
-            MicroOp::PcToAb,
-            MicroOp::DbToIns,
-            MicroOp::InsToMc,
-            MicroOp::InsToAb,
-            MicroOp::InsToDb,
-            MicroOp::InsToPc,
-            MicroOp::InsToPcIfZero,
-            MicroOp::PcInc,
-            MicroOp::PcIncIfZero,
-            MicroOp::McZero,
-            MicroOp::Stop,
-        ],
-    );
+    micro_buttons(ui, machine, &BUTTONS);
 
     let message = record(ui, machine);
 
@@ -54,15 +65,15 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
     let raw = if machine.executing {
         machine.cpu.ir as i32
     } else {
-        machine.memory.read(machine.cpu.pc as usize)
+        machine.next_word()
     };
-    let code = machine.instruction_set.split(raw).0;
+    let (code, operand) = machine.instruction_set.split(raw);
 
     for (title, steps, active) in [
         ("Fetch".to_string(), &FETCH[..], !machine.executing),
         (
-            machine.instruction_set.mnemonic(code),
-            machine.instruction_set.steps(code),
+            machine.instruction_set.mnemonic_for(code, operand),
+            machine.instruction_set.steps_for(code, operand),
             machine.executing,
         ),
     ] {
@@ -91,7 +102,7 @@ fn record(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
     let mut message = None;
 
     ui.horizontal(|ui| {
-        let id = egui::Id::new("record_name");
+        let id = egui::Id::unique("record_name");
         let mut name: String = ui
             .data(|data| data.get_temp(id))
             .unwrap_or_else(|| "NEW".to_string());
@@ -114,22 +125,28 @@ fn record(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
             )
             .clicked()
         {
-            match machine.recording.take() {
-                None => machine.recording = Some(Vec::new()),
+            let free = machine.instruction_set.free_code();
 
-                Some(micro) if micro.is_empty() => {
+            match (machine.recording.take(), free) {
+                (None, _) => machine.recording = Some(Vec::new()),
+
+                (Some(micro), _) if micro.is_empty() => {
                     message = Some("Nothing recorded".to_string());
                 }
 
-                Some(micro) => {
-                    let code = machine.instruction_set.free_code();
+                (Some(_), None) => {
+                    message = Some("No free code left, nothing recorded".to_string());
+                }
 
+                (Some(micro), Some(code)) => {
                     message = Some(format!(
                         "Recorded {name} as instruction {}",
-                        machine.instruction_set.digits(code, 2, 2)
+                        machine.instruction_set.format.code_text(code)
                     ));
                     machine.instruction_set.definitions.push(Definition {
                         code,
+                        operand: None,
+                        operand_mask: None,
                         mnemonic: name.clone(),
                         opcode: Opcode::Custom,
                         micro,

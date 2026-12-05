@@ -1,7 +1,7 @@
 use egui::Ui;
 
-use super::gui_state::AppState;
-use crate::machine::{Definition, InstructionSet};
+use super::gui_state::{AppState, PRESETS};
+use crate::machine::Definition;
 
 pub fn show(ui: &mut Ui, state: &mut AppState) {
     ui.heading("Instruction Set");
@@ -25,43 +25,39 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
 
         ui.separator();
 
-        if ui
-            .button("Add Instruction")
-            .on_hover_text("Add an instruction under the next free code")
-            .clicked()
-        {
-            let set = &mut state.machine.instruction_set;
+        let free = state.machine.instruction_set.free_code();
 
-            set.definitions.push(Definition {
-                code: set.free_code(),
+        if ui
+            .add_enabled(free.is_some(), egui::Button::new("Add Instruction"))
+            .on_hover_text("Add an instruction under the next free code")
+            .on_disabled_hover_text("Every code is taken")
+            .clicked()
+            && let Some(code) = free
+        {
+            state.machine.instruction_set.definitions.push(Definition {
+                code,
                 ..Default::default()
             });
         }
 
-        let presets: [(_, _, fn() -> InstructionSet); 3] = [
-            (
-                "Restore Default",
-                "Standard mode with the built-in instruction set",
-                InstructionSet::default,
-            ),
-            (
-                "Johnny",
-                "Johnny mode with the instructions of the Johnny simulator: TAKE, ADD, SUB, SAVE, JMP, TST, INC, DEC, NULL, HLT",
-                InstructionSet::johnny,
-            ),
-            (
-                "Bonsai",
-                "Johnny mode with its minimal set: INC, DEC, JMP, TST, HLT",
-                InstructionSet::bonsai,
-            ),
-        ];
-
-        for (label, hint, preset) in presets {
-            if ui.button(label).on_hover_text(hint).clicked() {
-                state.use_set(preset());
+        // The same as the machine picker, so that this one's set can be put back here too.
+        for (preset, (label, hint)) in PRESETS.into_iter().enumerate() {
+            if ui
+                .button(label)
+                .on_hover_text(format!(
+                    "{hint}. Switches to this machine, or gives it its own set back"
+                ))
+                .clicked()
+            {
+                state.pick(preset);
             }
         }
     });
+
+    ui.separator();
+
+    crate::gui::format_view::show(ui, &mut state.machine.instruction_set);
+    state.machine.fit_to_cells();
 
     ui.separator();
 

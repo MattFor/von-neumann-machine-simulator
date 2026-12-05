@@ -1,34 +1,38 @@
 use std::fs;
+use std::ops::RangeInclusive;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::{DataEncoding, Format, UnknownCode};
+use crate::utilities::read_text;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Opcode {
     #[default]
-    Nop = 0,
-    Load = 1,
-    Store = 2,
-    Add = 3,
-    Sub = 4,
-    Mul = 5,
-    Div = 6,
+    Nop,
+    Load,
+    Store,
+    Add,
+    Sub,
+    Mul,
+    Div,
 
-    Jump = 7,
-    JumpIfZero = 8,
+    Jump,
+    JumpIfZero,
 
-    Input = 9,
-    Output = 10,
+    Input,
+    Output,
 
-    Inc = 11,
-    Dec = 12,
-    Null = 13,
-    Tst = 14,
+    Inc,
+    Dec,
+    Null,
+    Tst,
 
-    Halt = 255,
+    Halt,
 
     // Runs the micro steps stored in its definition.
-    Custom = 256,
+    Custom,
 }
 
 // One elementary move inside the machine; every instruction is a list of these.
@@ -41,11 +45,22 @@ pub enum MicroOp {
     InsToDb,
     InsToPc,
     InsToPcIfZero,
+    InsToPcIfNonNegative,
+    InsToPcIfNegative,
+    InsToPcIfCarry,
+    InsToPcIfZeroFlag,
     InsToMc,
     McZero,
     PcToAb,
+    PcToDb,
+    ReturnToDb,
     PcInc,
     PcIncIfZero,
+    PcIncIfPositive,
+    PcIncIfNegative,
+    DbToAb,
+    AbToPc,
+    AbLast,
     AccZero,
     AccInc,
     AccDec,
@@ -53,10 +68,13 @@ pub enum MicroOp {
     Minus,
     Times,
     Divide,
+    Shift,
     AccToDb,
     DbToAcc,
     Input,
+    InputToDb,
     Output,
+    DbToOut,
     Stop,
 }
 
@@ -69,7 +87,7 @@ pub const FETCH: [MicroOp; 4] = [
 ];
 
 impl MicroOp {
-    pub const ALL: [MicroOp; 24] = [
+    pub const ALL: [MicroOp; 38] = [
         MicroOp::DbToRam,
         MicroOp::RamToDb,
         MicroOp::DbToIns,
@@ -77,11 +95,22 @@ impl MicroOp {
         MicroOp::InsToDb,
         MicroOp::InsToPc,
         MicroOp::InsToPcIfZero,
+        MicroOp::InsToPcIfNonNegative,
+        MicroOp::InsToPcIfNegative,
+        MicroOp::InsToPcIfCarry,
+        MicroOp::InsToPcIfZeroFlag,
         MicroOp::InsToMc,
         MicroOp::McZero,
         MicroOp::PcToAb,
+        MicroOp::PcToDb,
+        MicroOp::ReturnToDb,
         MicroOp::PcInc,
         MicroOp::PcIncIfZero,
+        MicroOp::PcIncIfPositive,
+        MicroOp::PcIncIfNegative,
+        MicroOp::DbToAb,
+        MicroOp::AbToPc,
+        MicroOp::AbLast,
         MicroOp::AccZero,
         MicroOp::AccInc,
         MicroOp::AccDec,
@@ -89,10 +118,13 @@ impl MicroOp {
         MicroOp::Minus,
         MicroOp::Times,
         MicroOp::Divide,
+        MicroOp::Shift,
         MicroOp::AccToDb,
         MicroOp::DbToAcc,
         MicroOp::Input,
+        MicroOp::InputToDb,
         MicroOp::Output,
+        MicroOp::DbToOut,
         MicroOp::Stop,
     ];
 
@@ -146,6 +178,20 @@ impl MicroOp {
                 "Jump: copy the operand of the instruction register into the program counter",
             ),
             MicroOp::InsToPcIfZero => ("=0:ins->pc", "Jump only if the accumulator is zero"),
+            MicroOp::InsToPcIfNonNegative => (
+                ">=0:ins->pc",
+                "Jump only if the accumulator is zero or positive",
+            ),
+            MicroOp::InsToPcIfNegative => ("<0:ins->pc", "Jump only if the accumulator is negative"),
+            MicroOp::InsToPcIfCarry => (
+                "cf:ins->pc",
+                "Jump only if the carry flag is set: the last plus overflowed, or the last minus \
+                 borrowed nothing",
+            ),
+            MicroOp::InsToPcIfZeroFlag => (
+                "zf:ins->pc",
+                "Jump only if the zero flag is set: the last plus or minus gave zero",
+            ),
             MicroOp::InsToMc => (
                 "ins->mc",
                 "Decode: carry on with the micro steps of the instruction in the instruction register",
@@ -155,20 +201,49 @@ impl MicroOp {
                 "End of the instruction: the next micro step starts a new fetch",
             ),
             MicroOp::PcToAb => ("pc->ab", "Put the program counter on the address bus"),
+            MicroOp::PcToDb => ("pc->db", "Put the program counter on the data bus"),
+            MicroOp::ReturnToDb => (
+                "ret->db",
+                "Put a jump back on the data bus: the code of the instruction register with the \
+                 program counter as operand, like CARDIAC's JMP leaves in cell 99",
+            ),
             MicroOp::PcInc => ("pc++", "Move the program counter to the next cell"),
             MicroOp::PcIncIfZero => (
                 "=0:pc++",
                 "Move the program counter on only if the accumulator is zero (skips an instruction)",
             ),
+            MicroOp::PcIncIfPositive => (
+                ">0:pc++",
+                "Move the program counter on only if the accumulator is positive",
+            ),
+            MicroOp::PcIncIfNegative => (
+                "<0:pc++",
+                "Move the program counter on only if the accumulator is negative",
+            ),
+            MicroOp::DbToAb => ("db->ab", "Put the data bus on the address bus"),
+            MicroOp::AbToPc => ("ab->pc", "Copy the address bus into the program counter"),
+            MicroOp::AbLast => ("ab:=last", "Point the address bus at the last memory cell"),
             MicroOp::AccZero => ("acc:=0", "Set the accumulator to zero"),
             MicroOp::AccInc => ("acc++", "Add one to the accumulator"),
             MicroOp::AccDec => ("acc--", "Subtract one from the accumulator"),
-            MicroOp::Plus => ("plus", "Add the data bus to the accumulator"),
-            MicroOp::Minus => ("minus", "Subtract the data bus from the accumulator"),
+            MicroOp::Plus => (
+                "plus",
+                "Add the data bus to the accumulator; on a machine with flags it sets carry and zero",
+            ),
+            MicroOp::Minus => (
+                "minus",
+                "Subtract the data bus from the accumulator; on a machine with flags it sets carry \
+                 and zero",
+            ),
             MicroOp::Times => ("times", "Multiply the accumulator by the data bus"),
             MicroOp::Divide => (
                 "divide",
                 "Divide the accumulator by the data bus; halts if the data bus is zero",
+            ),
+            MicroOp::Shift => (
+                "shift",
+                "Shift the accumulator left by the operand's first digit, then right by its last; \
+                 digits shifted out of the accumulator are lost, the sign stays",
             ),
             MicroOp::AccToDb => ("acc->db", "Copy the accumulator onto the data bus"),
             MicroOp::DbToAcc => ("db->acc", "Copy the data bus into the accumulator"),
@@ -176,7 +251,12 @@ impl MicroOp {
                 "in->acc",
                 "Take the next console input into the accumulator; waits if there is none",
             ),
+            MicroOp::InputToDb => (
+                "in->db",
+                "Take the next console input onto the data bus; waits if there is none",
+            ),
             MicroOp::Output => ("acc->out", "Print the accumulator on the console"),
+            MicroOp::DbToOut => ("db->out", "Print the data bus on the console"),
             MicroOp::Stop => ("stop", "Halt the machine"),
         }
     }
@@ -279,9 +359,14 @@ impl Opcode {
         }
     }
 }
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Definition {
     pub code: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operand: Option<i32>,
+    // With a mask, `operand` is the value the decoded operand must match under that mask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operand_mask: Option<i32>,
     pub mnemonic: String,
     pub opcode: Opcode,
 
@@ -300,14 +385,38 @@ impl Definition {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "SavedSet")]
 pub struct InstructionSet {
     pub name: String,
     pub definitions: Vec<Definition>,
+    pub format: Format,
+}
 
-    // Johnny words: decimal, two digits of code then three of operand.
+// Sets saved before there was a format only said whether they were Johnny's.
+#[derive(Deserialize)]
+struct SavedSet {
+    name: String,
+    definitions: Vec<Definition>,
     #[serde(default)]
-    pub johnny: bool,
+    johnny: bool,
+    format: Option<Format>,
+}
+
+impl From<SavedSet> for InstructionSet {
+    fn from(saved: SavedSet) -> Self {
+        let legacy = if saved.johnny {
+            Format::johnny()
+        } else {
+            Format::default()
+        };
+
+        Self {
+            name: saved.name,
+            definitions: saved.definitions,
+            format: saved.format.unwrap_or(legacy),
+        }
+    }
 }
 
 impl InstructionSet {
@@ -317,84 +426,152 @@ impl InstructionSet {
             .find(|definition| definition.code == code)
     }
 
-    // Unknown codes behave like NOP.
-    pub fn steps(&self, code: i32) -> &[MicroOp] {
-        self.find(code)
-            .map_or(Opcode::Nop.micro(), Definition::steps)
+    pub fn find_instruction(&self, code: i32, operand: i32) -> Option<&Definition> {
+        self.definitions
+            .iter()
+            .find(|definition| {
+                definition.code == code
+                    && definition.operand_mask.is_none()
+                    && definition.operand == Some(operand)
+            })
+            .or_else(|| {
+                self.definitions.iter().find(|definition| {
+                    definition.code == code
+                        && definition
+                            .operand_mask
+                            .zip(definition.operand)
+                            .is_some_and(|(mask, expected)| operand & mask == expected & mask)
+                })
+            })
+            .or_else(|| {
+                self.definitions
+                    .iter()
+                    .find(|definition| definition.code == code && definition.operand.is_none())
+            })
     }
 
-    // A word is 0x1234 (code 0x12, operand 0x34), or 12.345 for Johnny.
-    pub fn split(&self, word: i32) -> (i32, i32) {
-        if self.johnny {
-            (word / 1000, word % 1000)
-        } else {
-            ((word >> 8) & 0xff, word & 0xff)
-        }
+    pub fn steps_for(&self, code: i32, operand: i32) -> &[MicroOp] {
+        let unknown = match self.format.unknown_code {
+            UnknownCode::Nop => Opcode::Nop,
+            UnknownCode::Halt => Opcode::Halt,
+        };
+
+        self.find_instruction(code, operand)
+            .map_or(unknown.micro(), Definition::steps)
     }
 
-    pub fn join(&self, code: i32, operand: i32) -> i32 {
-        if self.johnny {
-            code * 1000 + operand
-        } else {
-            ((code & 0xff) << 8) | (operand & 0xff)
-        }
-    }
-
-    // The largest code, operand and word.
-    pub fn limits(&self) -> (i32, i32, i32) {
-        if self.johnny {
-            (19, 999, 19_999)
-        } else {
-            (255, 255, 0xffff)
-        }
-    }
-
-    // Numbers read as hex, or as decimal for Johnny.
-    pub fn digits(&self, value: i32, hex: usize, decimal: usize) -> String {
-        if self.johnny {
-            format!("{value:0decimal$}")
-        } else {
-            format!("{value:0hex$X}")
-        }
-    }
-
-    pub fn free_code(&self) -> i32 {
-        (0..=self.limits().0)
-            .find(|code| self.find(*code).is_none())
-            .unwrap_or(0)
-    }
-
-    pub fn mnemonic(&self, code: i32) -> String {
-        self.find(code).map_or_else(
-            || format!("{} - ?", self.digits(code, 2, 2)),
+    pub fn mnemonic_for(&self, code: i32, operand: i32) -> String {
+        self.find_instruction(code, operand).map_or_else(
+            || format!("{} - ?", self.format.code_text(code)),
             |definition| definition.mnemonic.clone(),
         )
     }
 
-    pub fn load(path: &Path) -> anyhow::Result<Self> {
-        let text = fs::read_to_string(path)?;
+    // The number of operands, which is also what one code is worth in a word.
+    fn operands(&self) -> i32 {
+        self.format.span(self.format.operand_digits) as i32
+    }
 
-        if path.extension().is_some_and(|extension| extension == "mc") {
+    // A word is code * operands + operand: 0x12.34 on the standard machine, 12.345 on Johnny.
+    pub fn split(&self, word: i32) -> (i32, i32) {
+        (word / self.operands(), word % self.operands())
+    }
+
+    pub fn join(&self, code: i32, operand: i32) -> i32 {
+        code * self.operands() + operand
+    }
+
+    // The largest code, operand and word.
+    pub fn limits(&self) -> (i32, i32, i32) {
+        let format = &self.format;
+        let codes = format.codes.unwrap_or_else(|| format.span(format.code_digits)) as i32;
+
+        (codes - 1, self.operands() - 1, codes * self.operands() - 1)
+    }
+
+    // The numbers a cell holds, the way a read puts them on the data bus.
+    pub fn values(&self) -> RangeInclusive<i32> {
+        match self.format.data_encoding {
+            DataEncoding::Unsigned => 0..=self.limits().2,
+            DataEncoding::TwosComplement => i16::MIN as i32..=i16::MAX as i32,
+            DataEncoding::Lmc => -999..=999,
+        }
+    }
+
+    pub fn free_code(&self) -> Option<i32> {
+        (0..=self.limits().0).find(|code| self.find(*code).is_none())
+    }
+
+    pub fn load(path: &Path) -> anyhow::Result<Self> {
+        let text = read_text(path)?;
+
+        if path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("mc"))
+        {
             let name = path.file_stem().unwrap_or_default().to_string_lossy();
 
             return Self::from_mc(&name, &text);
         }
 
-        Ok(serde_json::from_str(&text)?)
+        let set: Self = serde_json::from_str(&text)?;
+        set.check()?;
+
+        Ok(set)
+    }
+
+    // The editor clamps a code out of range, which could make it hide another instruction.
+    pub fn check(&self) -> anyhow::Result<()> {
+        self.format.check()?;
+
+        let max = self.limits().0;
+
+        anyhow::ensure!(
+            self.definitions
+                .iter()
+                .all(|definition| (0..=max).contains(&definition.code)),
+            "instruction codes must be between 0 and {max}"
+        );
+
+        let max_operand = self.limits().1;
+        anyhow::ensure!(
+            self.definitions.iter().all(|definition| definition
+                .operand
+                .is_none_or(|operand| (0..=max_operand).contains(&operand))),
+            "fixed instruction operands must be between 0 and {max_operand}"
+        );
+
+        anyhow::ensure!(
+            self.definitions.iter().all(|definition| {
+                definition.operand_mask.is_none_or(|mask| {
+                    definition.operand.is_some_and(|operand| operand & mask == operand)
+                        && (0..=max_operand).contains(&mask)
+                })
+            }),
+            "operand masks need a fixed operand and must be between 0 and {max_operand}"
+        );
+
+        Ok(())
     }
 
     // A Johnny microcode file: 200 micro step numbers, ten per instruction code, then the names.
     // ponytail: the fetch block (code 0) is not read, the fetch here is fixed.
     pub fn from_mc(name: &str, text: &str) -> anyhow::Result<Self> {
         let lines: Vec<&str> = text.lines().map(str::trim).collect();
-        let mut set = Self::preset(name, true, &[(0, "NOP", Opcode::Nop)]);
+        let mut set = Self::preset(name, Format::johnny(), &[(0, "NOP", Opcode::Nop)]);
 
         for code in 1..20 {
             let mut micro = Vec::new();
 
             // A long instruction may run on into the next block.
             for line in lines.iter().take(200).skip(code * 10) {
-                let Some(op) = MicroOp::from_johnny(line.parse()?) else {
+                // Blank reads as 0, like in a .ram file.
+                let id = match *line {
+                    "" => 0,
+                    line => line.parse()?,
+                };
+
+                let Some(op) = MicroOp::from_johnny(id) else {
                     break;
                 };
 
@@ -410,6 +587,8 @@ impl InstructionSet {
 
                 set.definitions.push(Definition {
                     code: code as i32,
+                    operand: None,
+                    operand_mask: None,
                     mnemonic: if mnemonic.is_empty() {
                         format!("{code:02}")
                     } else {
@@ -432,15 +611,17 @@ impl InstructionSet {
 }
 
 impl InstructionSet {
-    fn preset(name: &str, johnny: bool, table: &[(i32, &str, Opcode)]) -> Self {
+    fn preset(name: &str, format: Format, table: &[(i32, &str, Opcode)]) -> Self {
         Self {
             name: name.to_string(),
-            johnny,
+            format,
 
             definitions: table
                 .iter()
                 .map(|&(code, mnemonic, opcode)| Definition {
                     code,
+                    operand: None,
+                    operand_mask: None,
                     mnemonic: mnemonic.to_string(),
                     opcode,
                     micro: Vec::new(),
@@ -449,11 +630,24 @@ impl InstructionSet {
         }
     }
 
+    // The built-in sets: standard, Johnny, Bonsai, LMC, MARIE, CARDIAC and SAP-1.
+    pub fn presets() -> [Self; 7] {
+        [
+            Self::default(),
+            Self::johnny(),
+            Self::bonsai(),
+            Self::lmc(),
+            Self::marie(),
+            Self::cardiac(),
+            Self::sap1(),
+        ]
+    }
+
     // The names and codes of the Johnny simulator.
     pub fn johnny() -> Self {
         Self::preset(
             "Johnny",
-            true,
+            Format::johnny(),
             &[
                 (0, "NOP", Opcode::Nop),
                 (1, "TAKE", Opcode::Load),
@@ -474,7 +668,7 @@ impl InstructionSet {
     pub fn bonsai() -> Self {
         Self::preset(
             "Bonsai",
-            true,
+            Format::johnny(),
             &[
                 (0, "NOP", Opcode::Nop),
                 (1, "INC", Opcode::Inc),
@@ -485,13 +679,236 @@ impl InstructionSet {
             ],
         )
     }
+
+    pub fn lmc() -> Self {
+        use MicroOp::*;
+
+        let mut set = Self::preset(
+            "LMC",
+            Format::lmc(),
+            &[
+                (1, "ADD", Opcode::Add),
+                (2, "SUB", Opcode::Sub),
+                (3, "STA", Opcode::Store),
+                (5, "LDA", Opcode::Load),
+                (6, "BRA", Opcode::Jump),
+                (7, "BRZ", Opcode::JumpIfZero),
+            ],
+        );
+
+        set.definitions.extend([
+            Definition {
+                code: 0,
+                operand: Some(0),
+                operand_mask: None,
+                mnemonic: "HLT".to_string(),
+                opcode: Opcode::Halt,
+                micro: Vec::new(),
+            },
+            Definition {
+                code: 8,
+                operand: None,
+                operand_mask: None,
+                mnemonic: "BRP".to_string(),
+                opcode: Opcode::Custom,
+                micro: vec![PcInc, InsToPcIfNonNegative, McZero],
+            },
+            Definition {
+                code: 9,
+                operand: Some(1),
+                operand_mask: None,
+                mnemonic: "INP".to_string(),
+                opcode: Opcode::Custom,
+                micro: vec![Input, PcInc, McZero],
+            },
+            Definition {
+                code: 9,
+                operand: Some(2),
+                operand_mask: None,
+                mnemonic: "OUT".to_string(),
+                opcode: Opcode::Custom,
+                micro: vec![Output, PcInc, McZero],
+            },
+        ]);
+
+        set
+    }
+
+    pub fn marie() -> Self {
+        use MicroOp::*;
+
+        let mut set = Self::preset(
+            "MARIE",
+            Format::marie(),
+            &[
+                (1, "Load", Opcode::Load),
+                (2, "Store", Opcode::Store),
+                (3, "Add", Opcode::Add),
+                (4, "Subt", Opcode::Sub),
+                (5, "Input", Opcode::Input),
+                (6, "Output", Opcode::Output),
+                (7, "Halt", Opcode::Halt),
+                (9, "Jump", Opcode::Jump),
+            ],
+        );
+
+        set.definitions.extend([
+            Definition {
+                code: 0,
+                operand: None,
+                operand_mask: None,
+                mnemonic: "JnS".to_string(),
+                opcode: Opcode::Custom,
+                micro: vec![PcInc, PcToDb, InsToAb, DbToRam, InsToPc, PcInc, McZero],
+            },
+            Definition {
+                code: 8,
+                operand: Some(0x000),
+                operand_mask: Some(0xc00),
+                mnemonic: "Skipcond <0".to_string(),
+                opcode: Opcode::Custom,
+                micro: vec![PcIncIfNegative, PcInc, McZero],
+            },
+            Definition {
+                code: 8,
+                operand: Some(0x400),
+                operand_mask: Some(0xc00),
+                mnemonic: "Skipcond =0".to_string(),
+                opcode: Opcode::Custom,
+                micro: vec![PcIncIfZero, PcInc, McZero],
+            },
+            Definition {
+                code: 8,
+                operand: Some(0x800),
+                operand_mask: Some(0xc00),
+                mnemonic: "Skipcond >0".to_string(),
+                opcode: Opcode::Custom,
+                micro: vec![PcIncIfPositive, PcInc, McZero],
+            },
+            Definition {
+                code: 10,
+                operand: None,
+                operand_mask: None,
+                mnemonic: "Clear".to_string(),
+                opcode: Opcode::Custom,
+                micro: vec![AccZero, PcInc, McZero],
+            },
+            Definition {
+                code: 11,
+                operand: None,
+                operand_mask: None,
+                mnemonic: "AddI".to_string(),
+                opcode: Opcode::Custom,
+                micro: vec![InsToAb, RamToDb, DbToAb, RamToDb, Plus, PcInc, McZero],
+            },
+            Definition {
+                code: 12,
+                operand: None,
+                operand_mask: None,
+                mnemonic: "JumpI".to_string(),
+                opcode: Opcode::Custom,
+                micro: vec![InsToAb, RamToDb, DbToAb, AbToPc, McZero],
+            },
+            Definition {
+                code: 13,
+                operand: None,
+                operand_mask: None,
+                mnemonic: "LoadI".to_string(),
+                opcode: Opcode::Custom,
+                micro: vec![InsToAb, RamToDb, DbToAb, RamToDb, DbToAcc, PcInc, McZero],
+            },
+            Definition {
+                code: 14,
+                operand: None,
+                operand_mask: None,
+                mnemonic: "StoreI".to_string(),
+                opcode: Opcode::Custom,
+                micro: vec![InsToAb, RamToDb, DbToAb, AccToDb, DbToRam, PcInc, McZero],
+            },
+        ]);
+
+        set
+    }
+
+    // Bell Labs' cardboard computer.
+    pub fn cardiac() -> Self {
+        use MicroOp::*;
+
+        let mut set = Self::preset(
+            "CARDIAC",
+            Format::cardiac(),
+            &[
+                (1, "CLA", Opcode::Load),
+                (2, "ADD", Opcode::Add),
+                (6, "STO", Opcode::Store),
+                (7, "SUB", Opcode::Sub),
+            ],
+        );
+
+        for (code, mnemonic, micro) in [
+            (0, "INP", vec![InsToAb, InputToDb, DbToRam, PcInc, McZero]),
+            (3, "TAC", vec![PcInc, InsToPcIfNegative, McZero]),
+            (4, "SFT", vec![Shift, PcInc, McZero]),
+            (5, "OUT", vec![InsToAb, RamToDb, DbToOut, PcInc, McZero]),
+            (8, "JMP", vec![PcInc, AbLast, ReturnToDb, DbToRam, InsToPc, McZero]),
+            (9, "HRS", vec![InsToPc, Stop, McZero]),
+        ] {
+            set.definitions.push(Definition {
+                code,
+                mnemonic: mnemonic.to_string(),
+                opcode: Opcode::Custom,
+                micro,
+                ..Default::default()
+            });
+        }
+
+        set.definitions.sort_by_key(|definition| definition.code);
+        set
+    }
+
+    // Ben Eater's SAP-1, with the conditional jumps from the end of his series.
+    pub fn sap1() -> Self {
+        use MicroOp::*;
+
+        let mut set = Self::preset(
+            "SAP-1",
+            Format::sap1(),
+            &[
+                (0, "NOP", Opcode::Nop),
+                (1, "LDA", Opcode::Load),
+                (2, "ADD", Opcode::Add),
+                (3, "SUB", Opcode::Sub),
+                (4, "STA", Opcode::Store),
+                (6, "JMP", Opcode::Jump),
+                (14, "OUT", Opcode::Output),
+                (15, "HLT", Opcode::Halt),
+            ],
+        );
+
+        for (code, mnemonic, micro) in [
+            (5, "LDI", vec![InsToDb, DbToAcc, PcInc, McZero]),
+            (7, "JC", vec![PcInc, InsToPcIfCarry, McZero]),
+            (8, "JZ", vec![PcInc, InsToPcIfZeroFlag, McZero]),
+        ] {
+            set.definitions.push(Definition {
+                code,
+                mnemonic: mnemonic.to_string(),
+                opcode: Opcode::Custom,
+                micro,
+                ..Default::default()
+            });
+        }
+
+        set.definitions.sort_by_key(|definition| definition.code);
+        set
+    }
 }
 
 impl Default for InstructionSet {
     fn default() -> Self {
         Self::preset(
             "Default",
-            false,
+            Format::default(),
             &[
                 (0, "NOP", Opcode::Nop),
                 (1, "LOAD", Opcode::Load),
@@ -511,5 +928,109 @@ impl Default for InstructionSet {
                 (255, "HALT", Opcode::Halt),
             ],
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn load(name: &str, text: &str) -> anyhow::Result<InstructionSet> {
+        let path = crate::utilities::temp_path(&format!("set-{name}"));
+        fs::write(&path, text).unwrap();
+
+        let set = InstructionSet::load(&path);
+        fs::remove_file(&path).unwrap();
+
+        set
+    }
+
+    #[test]
+    fn set_files_with_codes_out_of_range_are_refused() {
+        let text = r#"{"name":"s","johnny":true,
+            "definitions":[{"code":255,"mnemonic":"HLT","opcode":"Halt"}]}"#;
+
+        assert!(load("set.json", text).is_err());
+    }
+
+    #[test]
+    fn set_files_from_before_the_format_load_by_their_johnny_switch() {
+        for (switch, format) in [
+            (r#","johnny":true"#, Format::johnny()),
+            (r#","johnny":false"#, Format::default()),
+            ("", Format::default()),
+        ] {
+            let text = format!(r#"{{"name":"s"{switch},"definitions":[]}}"#);
+
+            assert_eq!(load("old-set.json", &text).unwrap().format, format, "{switch}");
+        }
+    }
+
+    #[test]
+    fn every_preset_saves_its_format_and_loads_it_back() {
+        for preset in InstructionSet::presets() {
+            let path = crate::utilities::temp_path(&format!("preset-{}.json", preset.name));
+
+            preset.save(&path).unwrap();
+            let text = fs::read_to_string(&path).unwrap();
+            let set = InstructionSet::load(&path).unwrap();
+            fs::remove_file(&path).unwrap();
+
+            assert!(text.contains(r#""format": {"#) && !text.contains(r#""johnny""#));
+            assert_eq!(set.format, preset.format);
+        }
+    }
+
+    #[test]
+    fn definitions_with_fixed_operands_are_selected_by_both_fields() {
+        let lmc = InstructionSet::lmc();
+        let marie = InstructionSet::marie();
+
+        assert_eq!(lmc.mnemonic_for(9, 1), "INP");
+        assert_eq!(lmc.mnemonic_for(9, 2), "OUT");
+        assert!(lmc.find_instruction(9, 3).is_none());
+        assert_eq!(marie.mnemonic_for(8, 0x000), "Skipcond <0");
+        assert_eq!(marie.mnemonic_for(8, 0x400), "Skipcond =0");
+        assert_eq!(marie.mnemonic_for(8, 0x800), "Skipcond >0");
+        assert_eq!(marie.mnemonic_for(8, 0x100), "Skipcond <0");
+    }
+
+    #[test]
+    fn set_files_with_a_format_the_registers_cannot_hold_are_refused() {
+        let text = r#"{"name":"s","format":{"radix":16,"operand_digits":3},"definitions":[]}"#;
+
+        assert!(load("wide.json", text).is_err());
+    }
+
+    #[test]
+    fn upper_case_mc_files_are_read_as_microcode() {
+        assert_eq!(
+            load("upper.MC", &"0\r\n".repeat(200)).unwrap().format,
+            Format::johnny()
+        );
+    }
+
+    #[test]
+    fn blank_lines_in_a_microcode_file_read_as_zero() {
+        let mut lines = vec![""; 200];
+        lines[10..15].copy_from_slice(&["4", "2", "18", "9", "7"]);
+
+        let set = InstructionSet::from_mc("blank", &lines.join("\r\n")).unwrap();
+
+        assert_eq!(set.steps_for(1, 0), Opcode::Load.micro());
+    }
+
+    #[test]
+    fn a_full_set_has_no_free_code() {
+        let mut set = InstructionSet::johnny();
+
+        for code in 11..=19 {
+            set.definitions.push(Definition {
+                code,
+                ..Default::default()
+            });
+        }
+
+        assert_eq!(set.free_code(), None);
     }
 }
