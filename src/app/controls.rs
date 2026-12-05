@@ -17,7 +17,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         if action(
             ui,
             true,
-            "\u{1F5C1} Open Program",
+            "\u{1F4C2} Open Program",
             "Open a program file, a Johnny .ram file, an .asm text file in the loaded instruction set, \
              or a MARIE .mas file",
             OPEN,

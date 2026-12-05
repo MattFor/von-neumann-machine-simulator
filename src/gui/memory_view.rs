@@ -74,9 +74,10 @@ pub fn show(ui: &mut Ui, machine: &mut Machine, by_hand: bool) {
 
     memory_grid_panel(ui, machine);
 
-    // Shown before this frame's edits, so a changed value is drawn again.
+    // Shown before this frame's edits, so a changed value gets a repaint instead of discarding
+    // consecutive frames while dragging.
     if text.is_some_and(|text| text != address_bus_value(machine)) {
-        ui.ctx().request_discard("the address bus value changed");
+        ui.ctx().request_repaint();
     }
 }
 
@@ -505,5 +506,87 @@ mod tests {
         machine.instruction_set = InstructionSet::johnny();
 
         assert!(shows(&ctx, &mut machine, "265"));
+    }
+
+    // Dragging the cell on the address bus across consecutive frames used to call request_discard
+    // on every frame, triggering egui's multi-pass PERF WARNING.
+    #[test]
+    fn dragging_the_address_bus_cell_repaints_without_discarding() {
+        let ctx = egui::Context::default();
+        let mut machine = Machine::new();
+
+        let (_, shapes) = draw(&ctx, &mut machine, 300.0, true, 3);
+        let val_pos = shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == "0" => {
+                    Some(text.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+            .max_by(|a, b| a.x.total_cmp(&b.x).then_with(|| b.y.total_cmp(&a.y)))
+            .expect("row 0 Val field should be drawn");
+
+        let step = |machine: &mut Machine, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                time: Some(ctx.input(|input| input.time) + 1.0 / 60.0),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let rect = egui::Rect::from_min_size(ui.min_rect().min, egui::vec2(300.0, 300.0));
+
+                ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                    show(ui, machine, true);
+                });
+            });
+
+            output.textures_delta.clear();
+            output
+        };
+
+        step(
+            &mut machine,
+            vec![
+                egui::Event::PointerMoved(val_pos),
+                egui::Event::PointerButton {
+                    pos: val_pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+
+        let mut moved_pos = val_pos;
+
+        for _ in 0..5 {
+            moved_pos.x += 12.0;
+            let output = step(&mut machine, vec![egui::Event::PointerMoved(moved_pos)]);
+
+            assert!(output.platform_output.request_discard_reasons.is_empty());
+        }
+
+        assert_ne!(machine.read(0), 0);
+
+        let release = step(
+            &mut machine,
+            vec![egui::Event::PointerButton {
+                pos: moved_pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(release.platform_output.request_discard_reasons.is_empty());
+
+        let expected = address_bus_value(&machine);
+        let next = step(&mut machine, Vec::new());
+        let heading_updated = next.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => text.galley.text() == expected,
+            _ => false,
+        });
+
+        assert!(heading_updated, "expected address bus value {expected:?} on next frame");
     }
 }
