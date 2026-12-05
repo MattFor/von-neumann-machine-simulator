@@ -5,8 +5,8 @@ use crate::machine::{Definition, InstructionSet, Machine};
 
 const HIGHLIGHT_DARK: egui::Color32 = egui::Color32::from_rgb(55, 30, 0);
 const HIGHLIGHT_LIGHT: egui::Color32 = egui::Color32::from_rgb(255, 225, 170);
-const ADDRESS_BUS_DARK: egui::Color32 = egui::Color32::from_rgb(0, 40, 65);
-const ADDRESS_BUS_LIGHT: egui::Color32 = egui::Color32::from_rgb(190, 225, 255);
+const ADDRESS_BUS_DARK: egui::Color32 = egui::Color32::from_rgb(14, 52, 48);
+const ADDRESS_BUS_LIGHT: egui::Color32 = egui::Color32::from_rgb(202, 237, 230);
 const SCROLL_TO: &str = "memory_scroll_to";
 
 pub fn scroll_to(ui: &Ui, address: usize) {

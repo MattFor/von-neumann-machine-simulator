@@ -39,7 +39,7 @@ const SECTIONS: [(&str, &str); 9] = [
         "Change a cell through its instruction (Asm), its operand (Opnd) or the number it holds \
          (Val, negative numbers included). Asm shows the instruction the cell runs as, so a word \
          that is no instruction shows its code with a ?. The orange row is the program counter \
-         and the view follows it. The blue row is the cell the address bus points at, so the \
+         and the view follows it. The teal row is the cell the address bus points at, so the \
          one that was last read or written.\n\n\
          Click an address to put a breakpoint on it. Run stops when it gets there, press Run \
          again to carry on.\n\n\

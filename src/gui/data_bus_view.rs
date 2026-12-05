@@ -1,11 +1,11 @@
-use egui::{Align2, Button, Color32, FontId, Pos2, Rect, Shape, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Button, Color32, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
-use super::word_drag;
+use super::{theme, word_drag};
 use crate::machine::{Machine, MicroOp};
 
 const TRANSFER_HEIGHT: f32 = 42.0;
 const BUS_HEIGHT: f32 = 28.0;
-const ARROW_HEAD_HEIGHT: f32 = 9.0;
+const ARROW_HEAD_HEIGHT: f32 = 8.0;
 const ARROW_PITCH: f32 = 90.0; // room for a button label
 
 pub const HEIGHT: f32 = TRANSFER_HEIGHT + BUS_HEIGHT;
@@ -54,16 +54,14 @@ pub fn show(
     acc: Option<Rect>,
     by_hand: bool,
 ) {
-    let color = ui.visuals().selection.bg_fill;
-    let active = ui.visuals().warn_fg_color;
-    let ink = ui.visuals().selection.stroke.color;
+    let colors = theme::data_bus(ui.visuals().dark_mode);
 
     for (op, cell) in transfers(rect, memory, control_unit, acc) {
         let onto_bus = matches!(op, MicroOp::RamToDb | MicroOp::AccToDb);
         let arrow_color = if machine.last_op == Some(op) {
-            active
+            colors.active
         } else {
-            color
+            colors.arrow
         };
 
         ui.painter().add(arrow(cell, onto_bus, arrow_color));
@@ -92,7 +90,13 @@ pub fn show(
         vec2((digits as f32 * 9.0 + 16.0).max(70.0), 22.0),
     );
 
-    ui.painter().rect_filled(bus, 6.0, color);
+    ui.painter().rect_filled(bus, 6.0, colors.bar_fill);
+    ui.painter().rect_stroke(
+        bus,
+        6.0,
+        Stroke::new(1.0, colors.bar_stroke),
+        StrokeKind::Inside,
+    );
 
     for (anchor, align, text) in [
         (
@@ -120,7 +124,7 @@ pub fn show(
         ),
     ] {
         ui.painter()
-            .text(anchor, align, text, FontId::monospace(14.0), ink);
+            .text(anchor, align, text, FontId::monospace(14.0), colors.bar_text);
     }
 
     if by_hand
@@ -137,7 +141,7 @@ pub fn show(
 
 pub(super) fn arrow(cell: Rect, down: bool, color: Color32) -> Shape {
     let center = cell.center().x;
-    let half_width = 10.0;
+    let half_width = 9.0;
     let (start, tip, direction) = if down {
         (cell.top(), cell.bottom(), 1.0)
     } else {

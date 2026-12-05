@@ -1,15 +1,12 @@
-use egui::{Align2, Button, Color32, FontId, Rect, Ui, pos2, vec2};
+use egui::{Align2, Button, FontId, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 
-use super::{data_bus_view, memory_view, radix_drag};
+use super::{data_bus_view, memory_view, radix_drag, theme};
 use crate::assembler::number;
 use crate::machine::{Machine, MicroOp};
 
 const BUS_HEIGHT: f32 = 26.0;
-const TRANSFER_HEIGHT: f32 = 38.0;
+const TRANSFER_HEIGHT: f32 = 40.0;
 const ARROW_PITCH: f32 = 90.0; // room for a button label
-
-const BAR_DARK: Color32 = Color32::from_rgb(0x28, 0x64, 0x7e);
-const BAR_LIGHT: Color32 = Color32::from_rgb(0x1f, 0x6f, 0x8b);
 
 pub const HEIGHT: f32 = BUS_HEIGHT + TRANSFER_HEIGHT;
 
@@ -50,13 +47,7 @@ pub fn show(
     control_unit: Option<Rect>,
     pc: Option<Rect>,
 ) {
-    let color = if ui.visuals().dark_mode {
-        BAR_DARK
-    } else {
-        BAR_LIGHT
-    };
-    let active = ui.visuals().warn_fg_color;
-    let ink = ui.visuals().selection.stroke.color;
+    let colors = theme::address_bus(ui.visuals().dark_mode);
     let ab_fed = matches!(
         machine.last_op,
         Some(MicroOp::PcToAb | MicroOp::InsToAb | MicroOp::DbToAb | MicroOp::AbLast)
@@ -72,7 +63,13 @@ pub fn show(
         vec2((digits as f32 * 9.0 + 16.0).max(60.0), 20.0),
     );
 
-    ui.painter().rect_filled(bus, 6.0, color);
+    ui.painter().rect_filled(bus, 6.0, colors.bar_fill);
+    ui.painter().rect_stroke(
+        bus,
+        6.0,
+        Stroke::new(1.0, colors.bar_stroke),
+        StrokeKind::Inside,
+    );
 
     for (anchor, align, text) in [
         (
@@ -90,7 +87,7 @@ pub fn show(
         ),
     ] {
         ui.painter()
-            .text(anchor, align, text, FontId::monospace(14.0), ink);
+            .text(anchor, align, text, FontId::monospace(14.0), colors.bar_text);
     }
 
     if ui
@@ -115,7 +112,7 @@ pub fn show(
             None => (true, ab_fed),
             Some(op) => (false, machine.last_op == Some(op)),
         };
-        let arrow_color = if is_active { active } else { color };
+        let arrow_color = if is_active { colors.active } else { colors.arrow };
 
         ui.painter()
             .add(data_bus_view::arrow(cell, down, arrow_color));
