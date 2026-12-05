@@ -255,21 +255,38 @@ mod tests {
                     if let Some(ab) = address_bus {
                         let ab_arrows = address_bus_view::transfers(ab, memory, control_unit, acc);
 
+                        // With no card for the PC, pc->ab goes to the control unit.
+                        let pc = acc.or(control_unit);
+
                         assert_eq!(
                             ab_arrows.len(),
                             memory.is_some() as usize
                                 + control_unit.is_some() as usize
-                                + acc.is_some() as usize
+                                + pc.is_some() as usize
+                        );
+                        // pc->ab is never left without a button while the control unit shows.
+                        assert_eq!(
+                            ab_arrows
+                                .iter()
+                                .filter(|(op, _)| *op == Some(MicroOp::PcToAb))
+                                .count(),
+                            pc.is_some() as usize,
+                            "{mask} {size:?}"
                         );
 
-                        for (op, arrow) in ab_arrows {
+                        for (index, (op, arrow)) in ab_arrows.iter().enumerate() {
                             let card = match op {
                                 None => memory,
                                 Some(MicroOp::InsToAb) => control_unit,
-                                Some(MicroOp::PcToAb) => acc,
+                                Some(MicroOp::PcToAb) => pc,
                                 _ => unreachable!(),
                             }
                             .unwrap();
+
+                            // Arrows may touch side by side, but not overlap.
+                            for (_, other) in &ab_arrows[index + 1..] {
+                                assert!(arrow.intersect(*other).width() < 0.01, "{mask} {size:?}");
+                            }
 
                             assert!(
                                 arrow.left() >= card.left() - 0.01

@@ -11,7 +11,9 @@ const ARROW_PITCH: f32 = 90.0; // room for a button label
 pub const HEIGHT: f32 = BUS_HEIGHT + TRANSFER_HEIGHT;
 
 // Each arrow connects the address bus along the top to the card below it: a downward arrow into
-// `memory`, `ins->ab` up from `control_unit`, and `pc->ab` up from `pc`. None when hidden.
+// `memory`, `ins->ab` up from `control_unit`, and `pc->ab` up from `pc`. None when hidden. With
+// no card showing the PC, `pc->ab` rises from the control unit beside `ins->ab` instead, so its
+// button stays wherever the control unit's are.
 pub fn transfers(
     rect: Rect,
     memory: Option<Rect>,
@@ -20,20 +22,28 @@ pub fn transfers(
 ) -> Vec<(Option<MicroOp>, Rect)> {
     let center_y = rect.top() + BUS_HEIGHT + TRANSFER_HEIGHT / 2.0;
     let mut cells = Vec::new();
+    let control_unit_ops: &[Option<MicroOp>] = match pc {
+        Some(_) => &[Some(MicroOp::InsToAb)],
+        None => &[Some(MicroOp::InsToAb), Some(MicroOp::PcToAb)],
+    };
 
-    for (card, op) in [
-        (memory, None),
-        (control_unit, Some(MicroOp::InsToAb)),
-        (pc, Some(MicroOp::PcToAb)),
+    for (card, ops) in [
+        (memory, &[None][..]),
+        (control_unit, control_unit_ops),
+        (pc, &[Some(MicroOp::PcToAb)][..]),
     ] {
         let Some(card) = card else {
             continue;
         };
 
-        let width = card.width().min(ARROW_PITCH);
-        let cell = Rect::from_center_size(pos2(card.center().x, center_y), vec2(width, TRANSFER_HEIGHT));
+        let pitch = (card.width() / ops.len() as f32).min(ARROW_PITCH);
+        let offset = (ops.len() as f32 - 1.0) / 2.0;
 
-        cells.push((op, cell));
+        for (index, &op) in ops.iter().enumerate() {
+            let center = pos2(card.center().x + (index as f32 - offset) * pitch, center_y);
+
+            cells.push((op, Rect::from_center_size(center, vec2(pitch, TRANSFER_HEIGHT))));
+        }
     }
 
     cells
