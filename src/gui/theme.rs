@@ -1,5 +1,59 @@
 use egui::{Color32, Context, CornerRadius, Stroke, TextStyle, Theme, Visuals, vec2};
 
+// Palette for the address bus (teal) and data bus (blue), tuned for dark and light themes.
+#[derive(Clone, Copy)]
+pub struct BusColors {
+    pub bar_fill: Color32,
+    pub bar_stroke: Color32,
+    pub bar_text: Color32,
+    pub arrow: Color32,
+    pub active: Color32,
+}
+
+const fn rgb(hex: u32) -> Color32 {
+    Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
+
+pub fn address_bus(dark: bool) -> BusColors {
+    if dark {
+        BusColors {
+            bar_fill: rgb(0x153330),
+            bar_stroke: rgb(0x2b736b),
+            bar_text: rgb(0xc4ede7),
+            arrow: rgb(0x2f8278),
+            active: rgb(DARK[7]),
+        }
+    } else {
+        BusColors {
+            bar_fill: rgb(0xd2efe9),
+            bar_stroke: rgb(0x5ea89d),
+            bar_text: rgb(0x12453e),
+            arrow: rgb(0x2b8075),
+            active: rgb(LIGHT[7]),
+        }
+    }
+}
+
+pub fn data_bus(dark: bool) -> BusColors {
+    if dark {
+        BusColors {
+            bar_fill: rgb(0x1b2b4a),
+            bar_stroke: rgb(0x3b67b8),
+            bar_text: rgb(0xd6e4ff),
+            arrow: rgb(0x4474cc),
+            active: rgb(DARK[7]),
+        }
+    } else {
+        BusColors {
+            bar_fill: rgb(0xd8e6ff),
+            bar_stroke: rgb(0x6e99e6),
+            bar_text: rgb(0x18356b),
+            arrow: rgb(0x3769c7),
+            active: rgb(LIGHT[7]),
+        }
+    }
+}
+
 // Background, card, widget, hovered widget, line, text, accent, warning.
 const DARK: [u32; 8] = [
     0x14161a, 0x1c1f25, 0x2a2e37, 0x363b47, 0x2f343d, 0xd4d7dd, 0x3d7bea, 0xffb454,
@@ -147,6 +201,40 @@ mod tests {
                 ),
                 "{theme:?}"
             );
+        }
+    }
+
+    #[test]
+    fn bus_colors_are_legible_and_distinct_in_both_themes() {
+        let luminance = |color: Color32| {
+            let linear = |channel: u8| {
+                let c = f64::from(channel) / 255.0;
+                if c <= 0.03928 {
+                    c / 12.92
+                } else {
+                    ((c + 0.055) / 1.055).powf(2.4)
+                }
+            };
+
+            0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
+        };
+        let contrast = |a: Color32, b: Color32| {
+            let (la, lb) = (luminance(a), luminance(b));
+            (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+        };
+
+        for (dark, bg) in [(true, rgb(DARK[0])), (false, rgb(LIGHT[0]))] {
+            let ab = address_bus(dark);
+            let db = data_bus(dark);
+
+            for colors in [ab, db] {
+                assert!(contrast(colors.bar_text, colors.bar_fill) >= 7.0);
+                assert!(contrast(colors.arrow, bg) >= 3.5);
+                assert!(contrast(colors.active, bg) >= 4.0);
+            }
+
+            assert_ne!(ab.bar_fill, db.bar_fill);
+            assert_ne!(ab.arrow, db.arrow);
         }
     }
 }

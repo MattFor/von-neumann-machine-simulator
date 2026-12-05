@@ -1,33 +1,41 @@
-use egui::{Align2, Button, Color32, FontId, Pos2, Rect, Shape, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Button, Color32, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
-use super::word_drag;
+use super::{theme, word_drag};
 use crate::machine::{Machine, MicroOp};
 
-const TRANSFER_HEIGHT: f32 = 56.0;
-const BUS_HEIGHT: f32 = 32.0;
-const ARROW_HEAD_HEIGHT: f32 = 12.0;
+const TRANSFER_HEIGHT: f32 = 42.0;
+const BUS_HEIGHT: f32 = 28.0;
+const ARROW_HEAD_HEIGHT: f32 = 8.0;
 const ARROW_PITCH: f32 = 90.0; // room for a button label
 
 pub const HEIGHT: f32 = TRANSFER_HEIGHT + BUS_HEIGHT;
 
-// Each transfer sits on an arrow right under the card it reaches: the memory's under `memory`, the
-// accumulator's under `acc`. Both are this frame's card rectangles, None when the card is hidden.
-pub fn transfers(rect: Rect, memory: Option<Rect>, acc: Option<Rect>) -> Vec<(MicroOp, Rect)> {
+// Each transfer sits on an arrow right under the card it reaches: memory's under `memory`,
+// `db->ins` under `control_unit`, and accumulator's under `acc`. All are this frame's card
+// rectangles, None when hidden.
+pub fn transfers(
+    rect: Rect,
+    memory: Option<Rect>,
+    control_unit: Option<Rect>,
+    acc: Option<Rect>,
+) -> Vec<(MicroOp, Rect)> {
     let top = rect.top() + TRANSFER_HEIGHT / 2.0;
     let mut cells = Vec::new();
 
     for (card, ops) in [
-        (memory, [MicroOp::RamToDb, MicroOp::DbToRam]),
-        (acc, [MicroOp::AccToDb, MicroOp::DbToAcc]),
+        (memory, &[MicroOp::RamToDb, MicroOp::DbToRam][..]),
+        (control_unit, &[MicroOp::DbToIns][..]),
+        (acc, &[MicroOp::AccToDb, MicroOp::DbToAcc][..]),
     ] {
         let Some(card) = card else {
             continue;
         };
 
-        let pitch = (card.width() / 2.0).min(ARROW_PITCH);
+        let pitch = (card.width() / ops.len() as f32).min(ARROW_PITCH);
+        let offset = (ops.len() as f32 - 1.0) / 2.0;
 
-        for (index, op) in ops.into_iter().enumerate() {
-            let center = pos2(card.center().x + (index as f32 - 0.5) * pitch, top);
+        for (index, &op) in ops.iter().enumerate() {
+            let center = pos2(card.center().x + (index as f32 - offset) * pitch, top);
 
             cells.push((op, Rect::from_center_size(center, vec2(pitch, TRANSFER_HEIGHT))));
         }
@@ -42,20 +50,25 @@ pub fn show(
     rect: Rect,
     machine: &mut Machine,
     memory: Option<Rect>,
+    control_unit: Option<Rect>,
     acc: Option<Rect>,
     by_hand: bool,
 ) {
-    let color = ui.visuals().selection.bg_fill;
-    let ink = ui.visuals().selection.stroke.color;
+    let colors = theme::data_bus(ui.visuals().dark_mode);
 
-    for (op, cell) in transfers(rect, memory, acc) {
+    for (op, cell) in transfers(rect, memory, control_unit, acc) {
         let onto_bus = matches!(op, MicroOp::RamToDb | MicroOp::AccToDb);
+        let arrow_color = if machine.last_op == Some(op) {
+            colors.active
+        } else {
+            colors.arrow
+        };
 
-        ui.painter().add(arrow(cell, onto_bus, color));
+        ui.painter().add(arrow(cell, onto_bus, arrow_color));
 
         if by_hand {
             let (label, hint) = op.info();
-            let button = Rect::from_center_size(cell.center(), vec2(cell.width() - 4.0, 24.0));
+            let button = Rect::from_center_size(cell.center(), vec2(cell.width() - 4.0, 22.0));
 
             if ui
                 .put(button, Button::new(label))
@@ -77,7 +90,13 @@ pub fn show(
         vec2((digits as f32 * 9.0 + 16.0).max(70.0), 22.0),
     );
 
-    ui.painter().rect_filled(bus, 6.0, color);
+    ui.painter().rect_filled(bus, 6.0, colors.bar_fill);
+    ui.painter().rect_stroke(
+        bus,
+        6.0,
+        Stroke::new(1.0, colors.bar_stroke),
+        StrokeKind::Inside,
+    );
 
     for (anchor, align, text) in [
         (
@@ -105,7 +124,7 @@ pub fn show(
         ),
     ] {
         ui.painter()
-            .text(anchor, align, text, FontId::monospace(14.0), ink);
+            .text(anchor, align, text, FontId::monospace(14.0), colors.bar_text);
     }
 
     if by_hand
@@ -120,9 +139,9 @@ pub fn show(
     }
 }
 
-fn arrow(cell: Rect, down: bool, color: Color32) -> Shape {
+pub(super) fn arrow(cell: Rect, down: bool, color: Color32) -> Shape {
     let center = cell.center().x;
-    let half_width = 10.0;
+    let half_width = 9.0;
     let (start, tip, direction) = if down {
         (cell.top(), cell.bottom(), 1.0)
     } else {

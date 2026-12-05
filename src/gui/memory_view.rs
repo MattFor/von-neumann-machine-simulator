@@ -1,15 +1,17 @@
 use egui::Ui;
 
 use super::radix_drag;
-use crate::assembler::number;
 use crate::machine::{Definition, InstructionSet, Machine};
 
 const HIGHLIGHT_DARK: egui::Color32 = egui::Color32::from_rgb(55, 30, 0);
 const HIGHLIGHT_LIGHT: egui::Color32 = egui::Color32::from_rgb(255, 225, 170);
-const ADDRESS_BUS_DARK: egui::Color32 = egui::Color32::from_rgb(0, 40, 65);
-const ADDRESS_BUS_LIGHT: egui::Color32 = egui::Color32::from_rgb(190, 225, 255);
+const ADDRESS_BUS_DARK: egui::Color32 = egui::Color32::from_rgb(14, 52, 48);
+const ADDRESS_BUS_LIGHT: egui::Color32 = egui::Color32::from_rgb(202, 237, 230);
 const SCROLL_TO: &str = "memory_scroll_to";
-const DEFAULT_ADDRESS: &str = "0";
+
+pub fn scroll_to(ui: &Ui, address: usize) {
+    ui.data_mut(|data| data.insert_temp(egui::Id::unique(SCROLL_TO), address));
+}
 
 pub struct Header {
     pub label: &'static str,
@@ -53,7 +55,7 @@ pub fn pick(set: &InstructionSet, definition: &Definition, operand: i32) -> i32 
     set.join(definition.code, definition.operand.unwrap_or(operand))
 }
 
-// With `by_hand` the address bus can be set and the cell it points at is shown.
+// With `by_hand` the cell the address bus points at is shown next to the heading.
 pub fn show(ui: &mut Ui, machine: &mut Machine, by_hand: bool) {
     let text = by_hand.then(|| address_bus_value(machine));
 
@@ -66,11 +68,6 @@ pub fn show(ui: &mut Ui, machine: &mut Machine, by_hand: bool) {
                 .on_hover_text("Value of the cell the address bus points at");
         }
     });
-
-    if by_hand {
-        address_bus_panel(ui, machine);
-        ui.separator();
-    }
 
     memory_grid_panel(ui, machine);
 
@@ -92,37 +89,6 @@ fn address_bus_value(machine: &Machine) -> String {
             format.text(format.word(value), format.code_digits + format.operand_digits)
         ),
     }
-}
-
-fn address_bus_panel(ui: &mut Ui, machine: &mut Machine) {
-    ui.horizontal(|ui| {
-        let id = egui::Id::unique("address_bus_edit");
-        let mut address_bus: String = ui
-            .data(|data| data.get_temp(id))
-            .unwrap_or(DEFAULT_ADDRESS.to_string());
-
-        let field = ui.add(egui::TextEdit::singleline(&mut address_bus).desired_width(80.0));
-        ui.data_mut(|data| data.insert_temp(id, address_bus.clone()));
-
-        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let button = ui
-            .button("Set address bus")
-            .on_hover_text(
-                "Put this address (in the machine's radix, or hex after 0x) on the address bus; \
-                 ram->db and db->ram work on that cell",
-            );
-
-        let format = machine.instruction_set.format;
-        let last = format.cells() as i32 - 1;
-
-        if (button.clicked() || enter)
-            && let Some(parsed_address) =
-                number(address_bus.trim(), format.radix).filter(|address| (0..=last).contains(address))
-        {
-            machine.cpu.mar = parsed_address as u16;
-            ui.data_mut(|data| data.insert_temp(egui::Id::unique(SCROLL_TO), parsed_address as usize));
-        }
-    });
 }
 
 fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
