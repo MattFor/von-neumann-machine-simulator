@@ -1,12 +1,15 @@
 use super::{controls, gui_state::AppState};
-use crate::gui::{console_view, control_unit_view, cpu_view, data_bus_view, memory_view, register_view};
+use crate::gui::{
+    address_bus_view, console_view, control_unit_view, cpu_view, data_bus_view, memory_view,
+    register_view,
+};
 use egui::{Rect, Ui, pos2};
 
 const CONSOLE_HEIGHT: f32 = 120.0;
 // Its heading row with the input, and a line of output.
 const MIN_CONSOLE_HEIGHT: f32 = 60.0;
-// The memory's heading, address bus and column names, and three rows.
-const MIN_CARD_HEIGHT: f32 = 200.0;
+// The memory's heading, column names, and three rows.
+const MIN_CARD_HEIGHT: f32 = 168.0;
 
 // A card filling the rectangle it is given; debug builds outline it in red.
 fn panel(ui: &mut Ui, rect: egui::Rect, add: impl FnOnce(&mut Ui)) {
@@ -47,7 +50,9 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
 
     if state.show_console || !advanced {
         // The console gives way first, so the cards keep the memory's few rows.
-        let room = ui.available_height() - MIN_CARD_HEIGHT - data_bus_view::HEIGHT;
+        let address_bus_height = if advanced { address_bus_view::HEIGHT } else { 0.0 };
+        let room =
+            ui.available_height() - MIN_CARD_HEIGHT - data_bus_view::HEIGHT - address_bus_height;
 
         egui::Panel::bottom("console_panel")
             .resizable(true)
@@ -71,19 +76,32 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         [true, true, false, false]
     };
 
-    let (cards, bus) = layout(
+    let (address_bus, cards, data_bus) = layout(
         ui.available_rect_before_wrap(),
         [memory, registers, control_unit, cpu],
         ui.spacing().item_spacing.x,
+        advanced,
     );
     let [memory, registers, control_unit, cpu] = cards;
+
+    if let Some(rect) = address_bus {
+        address_bus_view::show(
+            ui,
+            rect,
+            &mut state.machine,
+            memory,
+            control_unit,
+            cpu.or(registers),
+        );
+    }
 
     // The accumulator's transfers go to the CPU card, or to the registers that show it.
     data_bus_view::show(
         ui,
-        bus,
+        data_bus,
         &mut state.machine,
         memory,
+        control_unit,
         cpu.or(registers),
         advanced,
     );
@@ -115,12 +133,23 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     }
 }
 
-// The data bus along the bottom of `area` and the shown cards side by side above it, the memory
-// widest: memory, registers, control unit, CPU. The arrows are placed from these same rectangles,
-// so they cannot point at a card from another frame or at one that is hidden.
-pub fn layout(area: Rect, shown: [bool; 4], gap: f32) -> ([Option<Rect>; 4], Rect) {
+// The optional address bus along the top, the data bus along the bottom of `area`, and the shown
+// cards side by side between them, the memory widest: memory, registers, control unit, CPU. The
+// arrows are placed from these same rectangles, so they cannot point at a card from another frame
+// or at one that is hidden.
+pub fn layout(
+    area: Rect,
+    shown: [bool; 4],
+    gap: f32,
+    address_bus: bool,
+) -> (Option<Rect>, [Option<Rect>; 4], Rect) {
     let weights = [1.4, 0.8, 1.0, 1.0];
-    let bus_top = (area.bottom() - data_bus_view::HEIGHT).max(area.top());
+    let cards_top = if address_bus {
+        (area.top() + address_bus_view::HEIGHT).min(area.bottom())
+    } else {
+        area.top()
+    };
+    let bus_top = (area.bottom() - data_bus_view::HEIGHT).max(cards_top);
     let count = shown.iter().filter(|shown| **shown).count();
     let total: f32 = (0..4)
         .filter(|index| shown[*index])
@@ -132,14 +161,18 @@ pub fn layout(area: Rect, shown: [bool; 4], gap: f32) -> ([Option<Rect>; 4], Rec
     let cards = std::array::from_fn(|index| {
         shown[index].then(|| {
             let right = left + width * weights[index] / total;
-            let card = Rect::from_min_max(pos2(left, area.top()), pos2(right, bus_top));
+            let card = Rect::from_min_max(pos2(left, cards_top), pos2(right, bus_top));
 
             left = right + gap;
             card
         })
     });
 
-    (cards, Rect::from_min_max(pos2(area.left(), bus_top), area.max))
+    (
+        address_bus.then(|| Rect::from_min_max(area.min, pos2(area.right(), cards_top))),
+        cards,
+        Rect::from_min_max(pos2(area.left(), bus_top), area.max),
+    )
 }
 
 #[cfg(test)]
@@ -151,48 +184,100 @@ mod tests {
 
     #[test]
     fn every_arrow_meets_a_shown_card_and_no_card_covers_another_or_the_bus() {
-        // The fourth is what the 854x480 window leaves the cards and bus once the console gives way.
-        let smallest = vec2(838.0, MIN_CARD_HEIGHT + data_bus_view::HEIGHT);
+        // The fourth is what the 854x480 window leaves the cards and buses once the console gives way.
+        let smallest = vec2(
+            838.0,
+            MIN_CARD_HEIGHT + address_bus_view::HEIGHT + data_bus_view::HEIGHT,
+        );
 
-        for size in [vec2(300.0, 150.0), vec2(830.0, 260.0), vec2(1160.0, 500.0), smallest, vec2(2500.0, 1400.0)] {
+        for size in [
+            vec2(300.0, 150.0),
+            vec2(830.0, 260.0),
+            vec2(1160.0, 500.0),
+            smallest,
+            vec2(2500.0, 1400.0),
+        ] {
             let area = Rect::from_min_size(pos2(8.0, 90.0), size);
 
-            for mask in 0..16 {
-                let shown: [bool; 4] = std::array::from_fn(|index| mask & (1 << index) != 0);
-                let (cards, bus) = layout(area, shown, 8.0);
-                let [memory, registers, _, cpu] = cards;
-                let acc = cpu.or(registers);
+            for show_ab in [false, true] {
+                for mask in 0..16 {
+                    let shown: [bool; 4] = std::array::from_fn(|index| mask & (1 << index) != 0);
+                    let (address_bus, cards, data_bus) = layout(area, shown, 8.0, show_ab);
+                    let [memory, registers, control_unit, cpu] = cards;
+                    let acc = cpu.or(registers);
 
-                assert!(area.contains_rect(bus) && (bus.height() - data_bus_view::HEIGHT).abs() < 0.01);
-                assert!(size.y < smallest.y || memory.is_none_or(|memory| memory.height() >= MIN_CARD_HEIGHT - 0.01));
+                    assert_eq!(address_bus.is_some(), show_ab);
+                    assert!(area.contains_rect(data_bus));
+                    assert!(
+                        size.y < smallest.y
+                            || memory.is_none_or(|memory| memory.height() >= MIN_CARD_HEIGHT - 0.01)
+                    );
 
-                for (index, card) in cards.iter().enumerate() {
-                    assert_eq!(card.is_some(), shown[index], "{mask} {size:?}");
+                    for (index, card) in cards.iter().enumerate() {
+                        assert_eq!(card.is_some(), shown[index], "{mask} {size:?}");
 
-                    let Some(card) = card else {
-                        continue;
-                    };
+                        let Some(card) = card else {
+                            continue;
+                        };
 
-                    assert!(area.expand(0.01).contains_rect(*card) && card.bottom() <= bus.top());
+                        assert!(
+                            area.expand(0.01).contains_rect(*card)
+                                && address_bus.is_none_or(|ab| card.top() >= ab.bottom() - 0.01)
+                                && card.bottom() <= data_bus.top() + 0.01
+                        );
 
-                    for other in cards[index + 1..].iter().flatten() {
-                        assert!(!card.intersects(*other), "{mask} {size:?}");
+                        for other in cards[index + 1..].iter().flatten() {
+                            assert!(!card.intersects(*other), "{mask} {size:?}");
+                        }
                     }
-                }
 
-                let arrows = data_bus_view::transfers(bus, memory, acc);
+                    let data_arrows = data_bus_view::transfers(data_bus, memory, control_unit, acc);
 
-                assert_eq!(arrows.len(), 2 * (memory.is_some() as usize + acc.is_some() as usize));
+                    assert_eq!(
+                        data_arrows.len(),
+                        2 * memory.is_some() as usize
+                            + control_unit.is_some() as usize
+                            + 2 * acc.is_some() as usize
+                    );
 
-                for (op, arrow) in arrows {
-                    let card = match op {
-                        MicroOp::RamToDb | MicroOp::DbToRam => memory,
-                        _ => acc,
+                    for (op, arrow) in data_arrows {
+                        let card = match op {
+                            MicroOp::RamToDb | MicroOp::DbToRam => memory,
+                            MicroOp::DbToIns => control_unit,
+                            _ => acc,
+                        }
+                        .unwrap();
+
+                        assert!(arrow.left() >= card.left() - 0.01 && arrow.right() <= card.right() + 0.01);
+                        assert!(arrow.top() >= data_bus.top() && arrow.bottom() <= data_bus.bottom());
                     }
-                    .unwrap();
 
-                    assert!(arrow.left() >= card.left() - 0.01 && arrow.right() <= card.right() + 0.01);
-                    assert!(arrow.top() >= bus.top() && arrow.bottom() <= bus.bottom());
+                    if let Some(ab) = address_bus {
+                        let ab_arrows = address_bus_view::transfers(ab, memory, control_unit, acc);
+
+                        assert_eq!(
+                            ab_arrows.len(),
+                            memory.is_some() as usize
+                                + control_unit.is_some() as usize
+                                + acc.is_some() as usize
+                        );
+
+                        for (op, arrow) in ab_arrows {
+                            let card = match op {
+                                None => memory,
+                                Some(MicroOp::InsToAb) => control_unit,
+                                Some(MicroOp::PcToAb) => acc,
+                                _ => unreachable!(),
+                            }
+                            .unwrap();
+
+                            assert!(
+                                arrow.left() >= card.left() - 0.01
+                                    && arrow.right() <= card.right() + 0.01
+                            );
+                            assert!(arrow.top() >= ab.top() && arrow.bottom() <= ab.bottom());
+                        }
+                    }
                 }
             }
         }

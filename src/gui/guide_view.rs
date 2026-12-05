@@ -65,14 +65,15 @@ const SECTIONS: [(&str, &str); 9] = [
     (
         "By hand",
         "In the advanced view every micro step is also a button, so you can play control unit \
-         yourself. The transfers to and from the data bus sit on the arrows above the blue \
-         bar, the arithmetic is in the CPU card and the rest in the Control Unit card. Steps \
-         only some machines use, like CARDIAC's shift or SAP-1's cf:ins->pc, get their button \
-         when the loaded instruction set has them.\n\n\
-         Set address bus in the Memory card and the number on the blue bar put a value on a \
-         bus directly. Like the accumulator in the CPU card, the bar takes a whole word in the \
-         machine's radix, so on MARIE FFFF is -1. Next to the accumulator it says whether it \
-         is zero, which is what TST, JZ and the =0: steps look at.",
+         yourself. The address bus transfers sit on the arrows under the top bar, the data bus \
+         transfers on the arrows above the bottom bar, the arithmetic in the CPU card and the \
+         rest in the Control Unit card. The arrow for the last micro step lights up in orange. \
+         Steps only some machines use, like CARDIAC's shift or SAP-1's cf:ins->pc, get their \
+         button when the loaded instruction set has them.\n\n\
+         The number on the Address Bus bar (top) and the Data Bus bar (bottom) put a value on \
+         either bus directly. Like the accumulator in the CPU card, the data bus bar takes a \
+         whole word in the machine's radix, so on MARIE FFFF is -1. Next to the accumulator it \
+         says whether it is zero, which is what TST, JZ and the =0: steps look at.",
     ),
     (
         "Your own instructions",
@@ -250,7 +251,7 @@ const FROM_JOHNNY: [(&str, &str); 12] = [
         "Micro step buttons",
         "Same names, on the bus arrows and in the CPU and Control Unit cards",
     ),
-    ("ManuellAb", "Set address bus in the Memory card"),
+    ("ManuellAb", "The number on the address bus bar"),
     ("ManuellDb", "The number on the data bus bar"),
     ("RAM write panel", "Edit the cells in the Memory card"),
     (
