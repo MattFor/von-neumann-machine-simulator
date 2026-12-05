@@ -29,7 +29,7 @@ The keys work on the Machine tab.
 - **Memory**: each cell is one word, an instruction code and then an operand. Edit a
   cell through its instruction, its operand or the number it holds (`Val`, negative
   numbers included). The instruction column shows what the cell runs as. The orange
-  row is the program counter and the view follows it, the blue row is the cell the
+  row is the program counter and the view follows it, the teal row is the cell the
   address bus points at.
 - **Breakpoints**: click an address to toggle one. Run stops when the program
   counter reaches it; press Run again to carry on.
