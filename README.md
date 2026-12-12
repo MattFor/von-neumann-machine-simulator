@@ -4,6 +4,8 @@
 
 A desktop simulator of a simple accumulator machine: memory, registers, a CPU and the data bus between them, with a console for input and output.
 
+<!-- TODO before the first release: put a screenshot of the simulator window here (memory, registers, CPU, data bus and console mid-run). -->
+
 ## Usage
 
 Pick a program from **Example**, then **Run** or **Step**. There is one for every
