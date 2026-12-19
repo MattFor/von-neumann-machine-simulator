@@ -561,6 +561,37 @@ fn a_jump_in_the_last_cell_jumps_and_anything_else_halts_there() {
     assert!(halted.1.contains("halted at FF"), "{}", halted.1);
 }
 
+// A fetch that moves the PC on first runs the instruction after the cell the PC was on.
+#[test]
+fn the_trace_shows_the_cell_a_fetch_that_moves_the_pc_first_read() {
+    let path = temp("moving-first.json");
+    // HALT at 0, then LOAD 10, OUT and HALT; none of them moves the PC.
+    let mut memory = vec![0; 17];
+    memory[..4].copy_from_slice(&[0xFF00, 0x0110, 0x0A00, 0xFF00]);
+    memory[0x10] = 42;
+    let set = r#"{"name":"First","fetch":["PcInc","PcToAb","RamToDb","DbToIns","InsToMc"],
+        "definitions":[
+        {"code":1,"mnemonic":"LOAD","opcode":"Custom","micro":["InsToAb","RamToDb","DbToAcc","McZero"]},
+        {"code":10,"mnemonic":"OUT","opcode":"Custom","micro":["Output","McZero"]},
+        {"code":255,"mnemonic":"HALT","opcode":"Halt"}]}"#;
+
+    fs::write(
+        &path,
+        format!(r#"{{"name":"x","entry_point":0,"memory":{memory:?},"instruction_set":{set}}}"#),
+    )
+    .unwrap();
+
+    let (stdout, stderr, code) = run(&[&path, "--trace"]);
+    fs::remove_file(&path).unwrap();
+
+    assert_eq!((stdout.as_str(), code), ("42\n", 0), "{stderr}");
+    assert_eq!(
+        stderr,
+        "01  01.10  LOAD 10  acc 42\n02  0A.00  OUT 00  acc 42\n03  FF.00  HALT 00  acc 42\n\
+         halted at 03\n"
+    );
+}
+
 #[test]
 fn the_trace_shows_an_instruction_before_its_error() {
     let path = temp("divide-by-zero-traced.asm");

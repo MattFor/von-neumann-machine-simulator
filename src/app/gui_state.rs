@@ -168,18 +168,16 @@ impl AppState {
         if self.machine.run_steps(steps) {
             self.running = false;
             let machine = &self.machine;
-            let pc = machine.cpu.pc;
+            let text = |cell: u16| machine.instruction_set.format.operand_text(cell as i32);
 
             // Off a breakpoint, the format stopped it on an instruction that kept the pc.
-            self.status_message = format!(
-                "{} at {}",
-                if machine.breakpoints.contains(&pc) {
-                    "Breakpoint"
-                } else {
-                    "Stopped"
-                },
-                machine.instruction_set.format.operand_text(pc as i32)
-            );
+            self.status_message = match machine
+                .next_fetch()
+                .filter(|cell| machine.breakpoints.contains(cell))
+            {
+                Some(cell) => format!("Breakpoint at {}", text(cell)),
+                None => format!("Stopped at {}", text(machine.cpu.pc)),
+            };
         }
 
         self.time_accumulator -= steps as f64 * secs_per_instruction;
@@ -762,6 +760,24 @@ mod tests {
         }
 
         assert!((107..=108).contains(&state.machine.cpu.pc), "{}", state.machine.cpu.pc);
+    }
+
+    // NOP moves the PC on as well, so the PC never stops on the breakpoint at 3.
+    #[test]
+    fn a_breakpoint_is_named_by_its_cell_also_when_the_fetch_moves_the_pc_first() {
+        use crate::machine::MicroOp::*;
+
+        let mut state = AppState::new();
+        state.machine.instruction_set.fetch = vec![PcInc, PcToAb, RamToDb, DbToIns, InsToMc];
+        state.machine.breakpoints.insert(3);
+        state.speed = MAX_SPEED;
+        state.running = true;
+        let start = state.last_tick;
+
+        state.tick(start + Duration::from_secs(1));
+
+        assert_eq!((state.running, state.machine.cpu.pc), (false, 2));
+        assert_eq!(state.status_message, "Breakpoint at 03");
     }
 
     #[test]

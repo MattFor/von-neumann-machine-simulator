@@ -57,7 +57,10 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
     ));
 
     ui.label(format!("Next: {}", machine.current_instruction()))
-        .on_hover_text("The instruction the program counter points at");
+        .on_hover_text(
+            "The instruction the next fetch reads: the one the program counter points at, or a \
+             later one when the fetch moves the program counter first",
+        );
 }
 
 // Name, description, value, value before the last step, the word shown in the radix, its digits.

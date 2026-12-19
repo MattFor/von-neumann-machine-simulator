@@ -32,10 +32,11 @@ The keys work on the Machine tab.
 - **Memory**: each cell is one word, an instruction code and then an operand. Edit a
   cell through its instruction, its operand or the number it holds (`Val`, negative
   numbers included). The instruction column shows what the cell runs as. The orange
-  row is the program counter and the view follows it, the teal row is the cell the
-  address bus points at.
-- **Breakpoints**: click an address to toggle one. Run stops when the program
-  counter reaches it; press Run again to carry on.
+  row is the next instruction and the view follows it: the cell the program counter
+  points at, or a later one when the set's fetch moves the program counter first. The
+  teal row is the cell the address bus points at.
+- **Breakpoints**: click an address to toggle one. Run stops before the instruction
+  in that cell runs; press Run again to carry on.
 - **Back**: undoes the last step, micro step or micro step button, up to 4096 of them.
   Memory, registers, flags, console output, the input queue, the program counter and
   whether the machine halted or waits for input go back to how they were. Loading a

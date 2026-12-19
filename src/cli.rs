@@ -205,10 +205,13 @@ fn run(options: Options) -> anyhow::Result<i32> {
         machine.push_input(value);
     }
 
-    // The instruction's line first, then what it printed, such as its error.
-    let stop = machine.run(options.max_steps, |machine, address, instruction| {
-        if options.trace {
-            let address = format.operand_text(address as i32);
+    // The instruction's line first, then what it printed, such as its error. A fetch that halted
+    // before it read ran no instruction.
+    let stop = machine.run(options.max_steps, |machine, cell, instruction| {
+        if options.trace
+            && let Some(cell) = cell
+        {
+            let address = format.operand_text(cell as i32);
             let acc = machine.cpu.acc;
 
             print(io::stderr(), format_args!("{address}  {instruction}  acc {acc}"));

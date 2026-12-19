@@ -38,11 +38,12 @@ const SECTIONS: [(&str, &str); 9] = [
         "Memory",
         "Change a cell through its instruction (Asm), its operand (Opnd) or the number it holds \
          (Val, negative numbers included). Asm shows the instruction the cell runs as, so a word \
-         that is no instruction shows its code with a ?. The orange row is the program counter \
-         and the view follows it. The teal row is the cell the address bus points at, so the \
-         one that was last read or written.\n\n\
-         Click an address to put a breakpoint on it. Run stops when it gets there, press Run \
-         again to carry on.\n\n\
+         that is no instruction shows its code with a ?. The orange row is the next \
+         instruction and the view follows it: the cell the program counter points at, or a \
+         later one when the fetch moves the program counter first. The teal row is the cell \
+         the address bus points at, so the one that was last read or written.\n\n\
+         Click an address to put a breakpoint on it. Run stops before the instruction there \
+         runs, press Run again to carry on.\n\n\
          A program starts at address 0. To start it somewhere else, switch on Advanced, set \
          the program counter in the CPU card and press Set as entry point.",
     ),

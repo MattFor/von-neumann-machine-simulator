@@ -59,12 +59,7 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
     ui.separator();
 
     // While fetching, the instruction about to be fetched is previewed.
-    let raw = if machine.executing {
-        machine.cpu.ir as i32
-    } else {
-        machine.next_word()
-    };
-    let (code, operand) = machine.instruction_set.split(raw);
+    let (code, operand) = machine.instruction_set.split(machine.upcoming_word());
 
     for (title, steps, active) in [
         (
