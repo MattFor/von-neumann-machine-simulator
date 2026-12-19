@@ -192,7 +192,16 @@ impl VnmApp {
                     ui.separator();
                 }
 
-                ui.label(format!("Set: {}", self.state.machine.instruction_set.name));
+                let set = &self.state.machine.instruction_set;
+
+                // A set that fails its check still runs as far as it can: say why it may not.
+                match set.check() {
+                    Ok(()) => ui.label(format!("Set: {}", set.name)),
+                    Err(error) => ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        format!("Set: {}, {error}", set.name),
+                    ),
+                };
 
                 if let Some(name) = &self.state.program_name {
                     ui.separator();
@@ -261,6 +270,32 @@ mod tests {
                 output.viewport_output[&egui::ViewportId::ROOT].repaint_delay
             })
             .collect()
+    }
+
+    // An emptied fetch makes Step do nothing, which the Machine tab would otherwise not explain.
+    #[test]
+    fn a_set_that_fails_its_check_says_why_in_the_status_bar() {
+        let mut app = VnmApp {
+            state: AppState::new(),
+        };
+        let ctx = egui::Context::default();
+        let why = "the fetch needs at least one micro step";
+
+        for (emptied, said) in [(false, false), (true, true)] {
+            if emptied {
+                app.state.machine.instruction_set.fetch.clear();
+            }
+
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.draw(ui));
+            output.textures_delta.clear();
+
+            let says = output.shapes.iter().any(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => text.galley.text().contains(why),
+                _ => false,
+            });
+
+            assert_eq!(says, said, "{emptied}");
+        }
     }
 
     // The smallest window, with every view and the console: the memory keeps three whole rows and
