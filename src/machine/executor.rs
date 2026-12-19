@@ -4,6 +4,15 @@ pub fn execute(machine: &mut Machine, op: MicroOp) {
     let operand = machine.instruction_set.split(machine.cpu.ir as i32).1 as u16;
     let (acc, mbr) = (machine.cpu.acc, machine.cpu.mbr);
 
+    // Past the last cell under Halt there is no cell for the PC to name.
+    if machine.past_end
+        && machine.instruction_set.format.pc_overflow == PcOverflow::Halt
+        && matches!(op, MicroOp::PcToAb | MicroOp::PcToDb | MicroOp::ReturnToDb)
+    {
+        machine.halted = true;
+        return;
+    }
+
     match op {
         MicroOp::DbToRam => machine.write_data_bus(),
         MicroOp::RamToDb => {

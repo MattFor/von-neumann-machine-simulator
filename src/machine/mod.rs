@@ -1133,6 +1133,45 @@ mod tests {
     }
 
     #[test]
+    fn past_the_last_cell_the_pc_names_no_cell() {
+        use MicroOp::*;
+
+        let custom = |code, name: &str, micro| Definition {
+            code,
+            mnemonic: name.to_string(),
+            opcode: Opcode::Custom,
+            micro,
+            ..Default::default()
+        };
+
+        // MARIE's JnS 010 in FFF has no return address; 011 prints, 012 is JumpI 010.
+        let mut machine = last_cell(InstructionSet::marie(), 0x0010);
+        machine.memory.write(0x011, 0x6000);
+        machine.memory.write(0x012, 0xC010);
+
+        assert!(matches!(machine.run(20, |_, _, _| {}), super::Stop::Halted));
+        assert!(machine.output.is_empty());
+
+        // A fetch that moves the PC on first runs OUT in the last cell once.
+        let mut machine = last_cell(InstructionSet::default(), 0x0A00);
+        machine.instruction_set.fetch = vec![PcInc, PcToAb, RamToDb, DbToIns, InsToMc];
+        machine.instruction_set.definitions.retain(|definition| definition.code != 10);
+        machine.instruction_set.definitions.push(custom(10, "OUT", vec![Output, McZero]));
+        machine.cpu.pc = 254;
+        machine.run(5, |_, _, _| {});
+
+        assert_eq!((machine.halted, machine.output.as_str()), (true, "0\n"));
+
+        // A two-word instruction in the last cell has no next word.
+        let mut machine = last_cell(InstructionSet::default(), 0x7700);
+        let steps = vec![PcInc, PcToAb, RamToDb, DbToOut, PcInc, McZero];
+        machine.instruction_set.definitions.push(custom(0x77, "PRN", steps));
+        machine.step();
+
+        assert_eq!((machine.halted, machine.output.as_str()), (true, ""));
+    }
+
+    #[test]
     fn a_jump_taken_in_the_last_cell_jumps_where_the_format_halts_past_it() {
         let standard = InstructionSet::default();
         let (lmc, sap1) = (InstructionSet::lmc(), InstructionSet::sap1());
