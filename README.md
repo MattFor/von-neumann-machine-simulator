@@ -6,11 +6,11 @@ A desktop simulator of a simple accumulator machine: memory, registers, a CPU an
 
 ![The simulator window in the advanced view, part way through the countdown example.](docs/images/countdown-mid-run.png)
 
-A modern alternative to the [Johnny simulator](https://github.com/Laubersheini/johnny), as a native app for Linux, Windows and macOS. It opens and saves Johnny's files and adds six more machines, Back, an assembler and a command line. Start in the simple view, then switch to the advanced view to see every micro step.
+A modern alternative to the [Johnny simulator](https://github.com/Laubersheini/johnny), as a native app for Linux, Windows and macOS. It opens and saves Johnny's files and adds five more machines, Back, an assembler and a command line. Start in the simple view, then switch to the advanced view to see every micro step.
 
 ## Features
 
-- Johnny's way of working: step by instruction or by micro step, watch the control unit, drive the machine with a button per micro step and record new instructions. Johnny's `.ram` programs and `.mc` microcode load as they are.
+- Johnny's way of working: step by instruction or by micro step, and watch the control unit. Drive the machine with a button per micro step and record new instructions. Johnny's `.ram` programs and `.mc` microcode load as they are.
 - Seven machines on one engine: Standard, Johnny, Bonsai, Little Man Computer, MARIE, CARDIAC and SAP-1. Each keeps its own program.
 - Back undoes up to 4096 steps, memory, registers and console included. Run stops on breakpoints.
 - Machines of your own: rename instructions, edit their micro steps and the fetch, and set the radix, word digits, cells and accumulator range.
