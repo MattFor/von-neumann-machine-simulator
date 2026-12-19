@@ -261,6 +261,22 @@ fn bad_arguments_and_files_exit_with_1() {
 }
 
 #[test]
+fn a_bad_ram_line_is_reported_with_its_line_and_text() {
+    let path = temp("bad.ram");
+    fs::write(&path, "1010\n20x1\n10000\n").unwrap();
+    let (stdout, stderr, code) = run(&[&path]);
+    fs::write(&path, "1\n99999999999\n").unwrap();
+    let (_, large, large_code) = run(&[&path]);
+    fs::remove_file(&path).unwrap();
+
+    assert_eq!((stdout.as_str(), code), ("", 1));
+    assert!(stderr.contains(".ram: line 2: 20x1 is not a number"), "{stderr}");
+    assert_eq!(large_code, 1);
+    assert!(large.contains(".ram: line 2: 99999999999 is out of range"), "{large}");
+}
+
+
+#[test]
 fn input_words_are_read_in_the_machines_encoding() {
     assert_eq!(program("marie-add.asm", "marie", "0xFFFF,0b10"), halted("1\n"));
     assert_eq!(program("marie-add.asm", "marie", "-1, 2"), halted("1\n"));

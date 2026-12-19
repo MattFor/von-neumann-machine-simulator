@@ -1,4 +1,5 @@
 use std::fs;
+use std::num::{IntErrorKind, ParseIntError};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -181,11 +182,20 @@ impl Program {
     pub fn from_ram(name: &str, text: &str) -> anyhow::Result<Self> {
         let memory = text
             .lines()
-            .map(|line| match line.trim() {
+            .enumerate()
+            .map(|(index, line)| match line.trim() {
                 "" => Ok(0),
-                word => word.parse(),
+                word => word.parse().map_err(|error: ParseIntError| {
+                    let number = index + 1;
+
+                    if matches!(error.kind(), IntErrorKind::PosOverflow | IntErrorKind::NegOverflow) {
+                        anyhow::anyhow!("line {number}: {word} is out of range")
+                    } else {
+                        anyhow::anyhow!("line {number}: {word} is not a number")
+                    }
+                }),
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<anyhow::Result<_>>()?;
 
         Ok(Self {
             name: name.to_string(),
@@ -521,6 +531,19 @@ mod tests {
         let error = load("too-many.ram", &"0\n".repeat(1001)).unwrap_err();
 
         assert!(error.to_string().contains("at most 1000 cells"));
+    }
+
+    #[test]
+    fn a_bad_ram_line_is_named_with_its_number_and_text() {
+        for (text, message) in [
+            ("1010\n20x1\n10000", "line 2: 20x1 is not a number"),
+            ("1\n\n99999999999", "line 3: 99999999999 is out of range"),
+            ("-99999999999", "line 1: -99999999999 is out of range"),
+        ] {
+            let error = Program::from_ram("bad", text).unwrap_err();
+
+            assert_eq!(error.to_string(), message);
+        }
     }
 
     #[test]
