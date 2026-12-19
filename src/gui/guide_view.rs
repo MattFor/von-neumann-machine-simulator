@@ -223,7 +223,8 @@ fn machine_text(machine: &Machine) -> String {
          PC is the program counter, the address of the next instruction. After the last cell \
          {after_last}.{stays}\n\
          IR is the instruction register, the instruction being carried out.\n\
-         MAR is the address bus, it picks a memory cell.\n\
+         MAR is the address bus, it picks a memory cell. It is the teal bar above the cards \
+         in the advanced view.\n\
          MBR is the data bus, it carries a value between the memory and the CPU. It is the \
          blue bar under the cards.",
         preset_of(set).map_or("Custom", |preset| PRESETS[preset].0),

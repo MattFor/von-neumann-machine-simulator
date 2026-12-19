@@ -13,8 +13,9 @@ machine, and it loads on its machine. The **Guide** tab explains everything in t
 app, and every button has a tooltip.
 
 The app starts in a simple view: memory, registers and the data bus. **Advanced**
-(top right) adds the control unit, the buttons to drive the machine by hand and the
-view switches. **Machine** next to it picks the machine to simulate.
+(top right) adds the teal Address Bus bar above the cards, the control unit, the
+buttons to drive the machine by hand and the view switches. The arrow of the last micro
+step lights up. **Machine** next to it picks the machine to simulate.
 
 | Key      | Action                            |
 | -------- | --------------------------------- |

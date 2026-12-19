@@ -207,7 +207,10 @@ mod tests {
                     let acc = cpu.or(registers);
 
                     assert_eq!(address_bus.is_some(), show_ab);
-                    assert!(area.contains_rect(data_bus));
+                    assert!(
+                        area.contains_rect(data_bus)
+                            && (data_bus.height() - data_bus_view::HEIGHT).abs() < 0.01
+                    );
                     assert!(
                         size.y < smallest.y
                             || memory.is_none_or(|memory| memory.height() >= MIN_CARD_HEIGHT - 0.01)
