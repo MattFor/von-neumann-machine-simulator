@@ -170,13 +170,14 @@ impl AppState {
             let machine = &self.machine;
             let text = |cell: u16| machine.instruction_set.format.operand_text(cell as i32);
 
-            // Off a breakpoint, the format stopped it on an instruction that kept the pc.
+            // Off a breakpoint, the format stopped it on an instruction that kept the pc, which
+            // the next fetch reads again.
             self.status_message = match machine
                 .next_fetch()
                 .filter(|cell| machine.breakpoints.contains(cell))
             {
                 Some(cell) => format!("Breakpoint at {}", text(cell)),
-                None => format!("Stopped at {}", text(machine.cpu.pc)),
+                None => format!("Stopped at {}", text(machine.next_cell())),
             };
         }
 
@@ -760,6 +761,26 @@ mod tests {
         }
 
         assert!((107..=108).contains(&state.machine.cpu.pc), "{}", state.machine.cpu.pc);
+    }
+
+    // JMP 00 in 01 keeps the PC on 00, from where the fetch reads 01 again.
+    #[test]
+    fn a_stop_on_an_instruction_that_keeps_the_pc_names_its_cell() {
+        use crate::machine::MicroOp::*;
+
+        let mut state = AppState::new();
+        let machine = &mut state.machine;
+        machine.instruction_set.fetch = vec![PcInc, PcToAb, RamToDb, DbToIns, InsToMc];
+        machine.instruction_set.format.stop_when_pc_stays = true;
+        machine.memory.load(&[0, 0x0700]);
+        state.speed = MAX_SPEED;
+        state.running = true;
+        let start = state.last_tick;
+
+        state.tick(start + Duration::from_secs(1));
+
+        assert_eq!((state.running, state.machine.cpu.pc), (false, 0));
+        assert_eq!(state.status_message, "Stopped at 01");
     }
 
     // NOP moves the PC on as well, so the PC never stops on the breakpoint at 3.

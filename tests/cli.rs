@@ -629,6 +629,31 @@ fn the_trace_shows_the_cell_the_read_before_db_ins_took() {
     );
 }
 
+// Run stops on JMP 01 in 02, as the fetch moves the PC on first; the standard one on JMP 00 in 00.
+#[test]
+fn a_stop_on_an_instruction_that_keeps_the_pc_names_its_cell() {
+    let set = |fetch: &str| {
+        format!(
+            r#"{{"name":"Stays","format":{{"stop_when_pc_stays":true}},{fetch}"definitions":[
+            {{"code":7,"mnemonic":"JMP","opcode":"Jump"}},
+            {{"code":10,"mnemonic":"OUT","opcode":"Custom","micro":["Output","McZero"]}}]}}"#
+        )
+    };
+    let first = r#""fetch":["PcInc","PcToAb","RamToDb","DbToIns","InsToMc"],"#;
+
+    let moving = run_own("stays-first.json", &[0, 0x0A00, 0x0701], &set(first), &[]);
+    let standard = run_own("stays.json", &[0x0700], &set(""), &[]);
+
+    assert_eq!(
+        (moving.0.as_str(), moving.1.as_str(), moving.2),
+        ("0\n", "stopped at 02, which keeps the program counter\n", 0)
+    );
+    assert_eq!(
+        (standard.0.as_str(), standard.1.as_str(), standard.2),
+        ("", "stopped at 00, which keeps the program counter\n", 0)
+    );
+}
+
 #[test]
 fn the_trace_shows_an_instruction_before_its_error() {
     let path = temp("divide-by-zero-traced.asm");

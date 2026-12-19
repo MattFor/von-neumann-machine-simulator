@@ -223,10 +223,12 @@ fn run(options: Options) -> anyhow::Result<i32> {
     print_output(&mut machine);
 
     let at = format.operand_text(machine.cpu.pc as i32);
+    // The PC stayed, so the next fetch reads the instruction that kept it again.
+    let kept = format.operand_text(machine.next_cell() as i32);
     let limit = options.max_steps;
     let (code, reason) = match stop {
         Stop::Halted if machine.halted => (0, format!("halted at {at}")),
-        Stop::Halted => (0, format!("stopped at {at}, which keeps the program counter")),
+        Stop::Halted => (0, format!("stopped at {kept}, which keeps the program counter")),
         Stop::StepLimit => (2, format!("stopped at {at}: reached the step limit of {limit}")),
         Stop::NoInput => (3, format!("stopped at {at}: waiting for input and none is left")),
     };
