@@ -82,7 +82,8 @@ const SECTIONS: [(&str, &str); 9] = [
         "In the Control Unit card type a name, press Record, press the micro step buttons in \
          the order the instruction should do them and press Stop recording. The new instruction \
          gets the next free code and can be picked in the memory like any other. Finish with \
-         pc++, or the program never moves on.\n\n\
+         pc++, or the program never moves on, and then mc:=0, which a .mc file needs at the end \
+         of every instruction.\n\n\
          The Instruction Set tab lists the steps of every instruction. There you can rename \
          instructions, change their codes and add aliases. Set Operation to Custom to edit the \
          steps: + adds one at the end, clicking a step removes it. The Fetch row above the list \

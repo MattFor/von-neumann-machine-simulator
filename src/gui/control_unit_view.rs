@@ -117,7 +117,7 @@ fn record(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
             .selectable_label(recording, label)
             .on_hover_text(
                 "Record a new instruction: every micro step button pressed is noted down, \
-                 and stopping adds them to the instruction set. End with pc++",
+                 and stopping adds them to the instruction set. End with pc++, then mc:=0",
             )
             .clicked()
         {
