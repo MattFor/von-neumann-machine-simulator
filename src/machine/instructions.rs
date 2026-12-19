@@ -78,7 +78,8 @@ pub enum MicroOp {
     Stop,
 }
 
-// What the control unit does before every instruction.
+// The standard fetch: what the control unit does before every instruction, unless the set has
+// a fetch of its own.
 pub const FETCH: [MicroOp; 4] = [
     MicroOp::PcToAb,
     MicroOp::RamToDb,
@@ -396,6 +397,18 @@ pub struct InstructionSet {
     pub name: String,
     pub definitions: Vec<Definition>,
     pub format: Format,
+
+    // Left out of files while it is the standard one, so they stay as they were.
+    #[serde(skip_serializing_if = "is_standard_fetch")]
+    pub fetch: Vec<MicroOp>,
+}
+
+fn is_standard_fetch(fetch: &[MicroOp]) -> bool {
+    fetch == FETCH
+}
+
+fn standard_fetch() -> Vec<MicroOp> {
+    FETCH.to_vec()
 }
 
 // Sets saved before there was a format only said whether they were Johnny's.
@@ -406,6 +419,8 @@ struct SavedSet {
     #[serde(default)]
     johnny: bool,
     format: Option<Format>,
+    #[serde(default = "standard_fetch")]
+    fetch: Vec<MicroOp>,
 }
 
 impl From<SavedSet> for InstructionSet {
@@ -420,6 +435,7 @@ impl From<SavedSet> for InstructionSet {
             name: saved.name,
             definitions: saved.definitions,
             format: saved.format.unwrap_or(legacy),
+            fetch: saved.fetch,
         }
     }
 }
@@ -553,16 +569,22 @@ impl InstructionSet {
             "operand masks need a fixed operand and must be between 0 and {max_operand}"
         );
 
+        // Without one, every step would end before it began.
+        anyhow::ensure!(
+            !self.fetch.is_empty(),
+            "the fetch needs at least one micro step"
+        );
+
         Ok(())
     }
 
-    // A Johnny microcode file: 200 micro step numbers, ten per instruction code, then the names.
-    // ponytail: the fetch block (code 0) is not read, the fetch here is fixed.
+    // A Johnny microcode file: 200 micro step numbers, ten for the fetch, then ten per
+    // instruction code, then the names.
     pub fn from_mc(name: &str, text: &str) -> anyhow::Result<Self> {
         let lines: Vec<&str> = text.lines().map(str::trim).collect();
         let mut set = Self::preset(name, Format::johnny(), &[(0, "NOP", Opcode::Nop)]);
 
-        for code in 1..20 {
+        let block = |code: usize| -> anyhow::Result<Vec<MicroOp>> {
             let mut micro = Vec::new();
 
             // A long instruction may run on into the next block.
@@ -583,6 +605,20 @@ impl InstructionSet {
                     break;
                 }
             }
+
+            Ok(micro)
+        };
+
+        // An empty fetch block is the standard fetch: files of only zeros exist, and a machine
+        // that never fetches does nothing.
+        let fetch = block(0)?;
+
+        if !fetch.is_empty() {
+            set.fetch = fetch;
+        }
+
+        for code in 1..20 {
+            let micro = block(code)?;
 
             if !micro.is_empty() {
                 let mnemonic = lines.get(200 + code).copied().unwrap_or_default();
@@ -682,7 +718,7 @@ impl InstructionSet {
 
         // The fetch first, then the instructions, each from the start of its block of ten.
         let blocks: Vec<(usize, String, &[MicroOp])> =
-            std::iter::once((0, "the fetch".to_string(), &FETCH[..]))
+            std::iter::once((0, "the fetch".to_string(), &self.fetch[..]))
                 .chain(definitions.iter().skip(1).map(|definition| {
                     (definition.code as usize, label(definition), definition.steps())
                 }))
@@ -761,6 +797,13 @@ impl InstructionSet {
                 .map_or_else(String::new, |owner| blocks[owner].1.clone())
         };
 
+        anyhow::ensure!(
+            loaded.fetch == self.fetch,
+            "the fetch does not end with mc:=0, so a .mc file would run it on into the micro \
+             steps of {}",
+            owner(self.fetch.len())
+        );
+
         for code in 1..20 {
             let wanted = definitions
                 .iter()
@@ -823,6 +866,7 @@ impl InstructionSet {
         Self {
             name: name.to_string(),
             format,
+            fetch: standard_fetch(),
 
             definitions: table
                 .iter()
@@ -1404,6 +1448,23 @@ mod tests {
                 "MY at code 11 does not end with mc:=0, so a .mc file would run it on into the \
                  micro steps of ME at code 12",
             ),
+            (
+                with(&|set| set.fetch.insert(0, Input)),
+                "the fetch uses in->acc, which Johnny does not have",
+            ),
+            (
+                with(&|set| set.fetch = vec![PcInc; 11]),
+                "the fetch runs on past its 10 micro steps into those of TAKE at code 01",
+            ),
+            (
+                with(&|set| set.fetch = vec![PcInc; 10]),
+                "the fetch does not end with mc:=0, so a .mc file would run it on into the micro \
+                 steps of TAKE at code 01",
+            ),
+            (
+                with(&|set| set.fetch.clear()),
+                "the fetch needs at least one micro step",
+            ),
         ] {
             let path = crate::utilities::temp_path("refused.mc");
             fs::write(&path, "kept").unwrap();
@@ -1415,6 +1476,55 @@ mod tests {
             assert!(error.ends_with(reason), "{error}");
             assert_eq!(text, "kept");
         }
+    }
+
+    #[test]
+    fn a_changed_fetch_in_a_microcode_file_is_kept_and_saved_back() {
+        use MicroOp::*;
+
+        // A fetch that moves the program counter on by itself.
+        let text = JOHNNY_MC.replacen("8;2;3;5;0", "8;2;3;9;5", 1).replace(';', "\r\n");
+        let set = InstructionSet::from_mc("own", &text).unwrap();
+
+        assert_eq!(set.fetch, [PcToAb, RamToDb, DbToIns, PcInc, InsToMc]);
+        assert_eq!(set.to_mc().unwrap(), text);
+    }
+
+    #[test]
+    fn an_empty_fetch_block_reads_as_the_standard_fetch() {
+        let mut lines = vec!["0"; 200];
+        lines[10..13].copy_from_slice(&["11", "7", "0"]);
+
+        let set = InstructionSet::from_mc("empty", &lines.join("\n")).unwrap();
+
+        assert_eq!(set.fetch, FETCH);
+        assert_eq!(set.steps_for(1, 0), Opcode::Jump.micro());
+    }
+
+    #[test]
+    fn a_fetch_of_its_own_is_saved_and_the_standard_one_left_out() {
+        let mut own = InstructionSet::johnny();
+        own.fetch.push(MicroOp::Stop);
+
+        let saved = serde_json::to_string_pretty(&own).unwrap();
+        let loaded = load("own-fetch.json", &saved).unwrap();
+
+        assert!(saved.contains(r#""fetch": ["#));
+        assert_eq!(loaded, own);
+
+        for preset in InstructionSet::presets() {
+            assert!(!serde_json::to_string(&preset).unwrap().contains("fetch"));
+        }
+    }
+
+    #[test]
+    fn set_files_with_an_empty_fetch_are_refused() {
+        let text = r#"{"name":"s","definitions":[],"fetch":[]}"#;
+
+        assert_eq!(
+            load("no-fetch.json", text).unwrap_err().to_string(),
+            "the fetch needs at least one micro step"
+        );
     }
 
     #[test]

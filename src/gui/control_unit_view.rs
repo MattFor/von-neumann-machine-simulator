@@ -1,7 +1,7 @@
 use egui::{Key, KeyboardShortcut, Modifiers, Ui};
 
 use super::{action, listing, micro_buttons};
-use crate::machine::{Definition, FETCH, Machine, MicroOp, Opcode};
+use crate::machine::{Definition, Machine, MicroOp, Opcode};
 
 const MICRO_STEP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F11);
 
@@ -67,7 +67,11 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
     let (code, operand) = machine.instruction_set.split(raw);
 
     for (title, steps, active) in [
-        ("Fetch".to_string(), &FETCH[..], !machine.executing),
+        (
+            "Fetch".to_string(),
+            &machine.instruction_set.fetch[..],
+            !machine.executing,
+        ),
         (
             machine.instruction_set.mnemonic_for(code, operand),
             machine.instruction_set.steps_for(code, operand),

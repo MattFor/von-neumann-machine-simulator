@@ -58,6 +58,7 @@ pub fn hand_ops(set: &InstructionSet, ops: &[MicroOp]) -> Vec<MicroOp> {
         .copied()
         .filter(|op| {
             !OCCASIONAL.contains(op)
+                || set.fetch.contains(op)
                 || set
                     .definitions
                     .iter()
@@ -129,23 +130,28 @@ mod tests {
             assert_eq!(all.iter().filter(|other| **other == op).count(), 1, "{op:?}");
         }
 
-        for set in InstructionSet::presets() {
+        // A fetch of its own uses its steps too.
+        let mut fetching = InstructionSet::johnny();
+        fetching.fetch.insert(0, MicroOp::DbToAb);
+
+        for set in InstructionSet::presets().into_iter().chain([fetching.clone()]) {
             let shown = [
                 hand_ops(&set, &cpu_view::BUTTONS),
                 hand_ops(&set, &control_unit_view::BUTTONS),
                 bus.to_vec(),
             ]
             .concat();
+            let steps = set.definitions.iter().map(|definition| definition.steps());
 
-            for definition in &set.definitions {
-                for op in definition.steps() {
-                    assert!(shown.contains(op), "{} {op:?}", set.name);
-                }
+            for op in steps.chain([&set.fetch[..]]).flatten() {
+                assert!(shown.contains(op), "{} {op:?}", set.name);
             }
         }
 
         let standard = InstructionSet::default();
 
+        assert!(!hand_ops(&InstructionSet::johnny(), &MicroOp::ALL).contains(&MicroOp::DbToAb));
+        assert!(hand_ops(&fetching, &MicroOp::ALL).contains(&MicroOp::DbToAb));
         assert!(!hand_ops(&standard, &MicroOp::ALL).contains(&MicroOp::Shift));
         assert!(hand_ops(&InstructionSet::cardiac(), &MicroOp::ALL).contains(&MicroOp::Shift));
         assert!(hand_ops(&InstructionSet::sap1(), &MicroOp::ALL).contains(&MicroOp::InsToPcIfCarry));

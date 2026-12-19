@@ -53,9 +53,9 @@ The keys work on the Machine tab.
   **Record** turns the buttons you press into a new instruction.
 - **Instruction Set**: rename instructions, change their codes or add your own
   aliases, and save the set as JSON or as Johnny's `.mc` microcode. An instruction
-  set to `Custom` has its micro steps edited right there. An instruction can have a
-  fixed operand, like LMC's `INP` (901) and `OUT` (902), and a mask, like MARIE's
-  `Skipcond`.
+  set to `Custom` has its micro steps edited right there, and so does the fetch. An
+  instruction can have a fixed operand, like LMC's `INP` (901) and `OUT` (902), and a
+  mask, like MARIE's `Skipcond`.
 - **Format**, on the Instruction Set tab: the radix, the digits of code and operand,
   how many codes and cells there are, the accumulator range, how negative numbers
   are stored, what an unknown code or the end of memory does, whether Run stops on an
@@ -95,9 +95,10 @@ Johnny and Bonsai work like the [Johnny simulator](https://github.com/Laubershei
 **Open Program** reads Johnny's `.ram` files and **Open Set** its `.mc` microcode
 files. As in Johnny, they load into any machine of Johnny's words, like Bonsai or a
 set from a `.mc` file; from any other machine they switch to Johnny, and the machine
-left is kept as it was. Saving a program under a name ending in `.ram` writes a Johnny
-file. It holds only the words, no set or entry point, so any program in Johnny's words
-that starts at 0 is saved that way, Bonsai's too.
+left is kept as it was. A `.mc` file's first block, which Johnny calls `FETCH`, becomes
+the set's fetch; left empty, it means the usual one. Saving a program under a name
+ending in `.ram` writes a Johnny file. It holds only the words, no set or entry point,
+so any program in Johnny's words that starts at 0 is saved that way, Bonsai's too.
 
 **Save Set** under a name ending in `.mc` writes Johnny microcode, laid out as Johnny
 saves it: ten micro step numbers for the fetch and for each code up to 19, then the
@@ -141,8 +142,10 @@ Johnny); after the last one the program counter goes back to 0, on Johnny it sta
 999 like in Johnny. The Guide tab describes the machine that is loaded.
 
 Every instruction is a list of micro steps (`ins->ab`, `ram->db`, `db->acc`, ...) that
-runs after the fetch (`pc->ab`, `ram->db`, `db->ins`, `ins->mc`). The Guide tab and the
-Instruction Set tab list them all.
+runs after the fetch (`pc->ab`, `ram->db`, `db->ins`, `ins->mc`). The fetch belongs to
+the set: the Instruction Set tab edits it, and a set file keeps one that differs. It
+needs at least one step, and without `ins->mc` no instruction runs. The Guide tab and
+the Instruction Set tab list them all.
 
 ### Program files
 

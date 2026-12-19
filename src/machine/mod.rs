@@ -7,7 +7,7 @@ mod registers;
 use std::collections::{HashSet, VecDeque};
 
 pub use format::{DataEncoding, Format, PcOverflow, UnknownCode};
-pub use instructions::{Definition, FETCH, InstructionSet, MicroOp, Opcode};
+pub use instructions::{Definition, InstructionSet, MicroOp, Opcode};
 pub use memory::MEMORY_SIZE;
 pub use registers::{ACC_MAX, ACC_MIN};
 
@@ -374,7 +374,7 @@ impl Machine {
 
             self.instruction_set.steps_for(code, operand)
         } else {
-            &FETCH
+            &self.instruction_set.fetch
         }
     }
 
@@ -795,7 +795,7 @@ mod tests {
         let mut machine = machine_with(&[word(1, 10)]);
         machine.memory.write(10, 42);
 
-        for _ in 0..FETCH.len() {
+        for _ in 0..instructions::FETCH.len() {
             machine.micro_step();
         }
 
@@ -907,6 +907,124 @@ mod tests {
 
         assert_ne!(microcode, InstructionSet::johnny());
         assert_eq!(run(microcode), run(InstructionSet::johnny()));
+    }
+
+    // The standard machine with `program` and a fetch of its own.
+    fn fetching(fetch: &[MicroOp], program: &[i32]) -> Machine {
+        let mut machine = machine_with(program);
+        machine.instruction_set.fetch = fetch.to_vec();
+
+        machine
+    }
+
+    #[test]
+    fn a_fetch_without_ins_mc_only_ever_fetches() {
+        use MicroOp::*;
+
+        // OUT, then HALT, neither of which ever runs.
+        let mut machine = fetching(&[PcToAb, RamToDb, DbToIns, PcInc], &[word(10, 0), word(255, 0)]);
+        machine.step();
+
+        assert_eq!(machine.steps(), [PcToAb, RamToDb, DbToIns, PcInc]);
+        assert_eq!((machine.cpu.pc, machine.cpu.ir), (1, 0x0a00));
+        assert_eq!((machine.executing, machine.mc), (false, 0));
+        assert!(matches!(machine.run(50, |_, _, _| {}), super::Stop::StepLimit));
+        assert!(!machine.halted && machine.output.is_empty());
+
+        while machine.back() {}
+
+        assert_eq!((machine.cpu.pc, machine.cpu.ir), (0, 0));
+    }
+
+    #[test]
+    fn a_one_step_fetch_neither_hangs_nor_reads_memory() {
+        use MicroOp::*;
+
+        // The instruction register stays 0, NOP, so each step only moves the PC on.
+        let mut machine = fetching(&[InsToMc], &[word(255, 0)]);
+        machine.step();
+
+        assert_eq!((machine.cpu.pc, machine.halted), (1, false));
+        assert!(matches!(machine.run(10, |_, _, _| {}), super::Stop::StepLimit));
+        assert_eq!(machine.cpu.pc, 11);
+
+        while machine.back() {}
+
+        assert_eq!(machine.cpu.pc, 0);
+
+        // mc:=0 alone, or no step at all, ends every step before it does anything.
+        for fetch in [&[McZero][..], &[][..]] {
+            let mut machine = fetching(fetch, &[word(255, 0)]);
+            machine.step();
+
+            assert!(matches!(machine.run(10, |_, _, _| {}), super::Stop::StepLimit));
+            assert_eq!((machine.cpu.pc, machine.halted), (0, false));
+            assert!(!machine.can_go_back());
+        }
+    }
+
+    #[test]
+    fn a_fetch_that_stops_halts_and_back_undoes_it() {
+        use MicroOp::*;
+
+        let mut machine = fetching(&[PcToAb, RamToDb, DbToIns, Stop, InsToMc], &[word(10, 0)]);
+        machine.step();
+
+        assert!(machine.halted);
+        assert_eq!((machine.mc, machine.executing, machine.cpu.ir), (4, false, 0x0a00));
+        assert!(matches!(machine.run(10, |_, _, _| {}), super::Stop::Halted));
+        assert!(machine.back());
+        assert!(!machine.halted);
+        assert_eq!((machine.mc, machine.cpu.ir), (0, 0));
+
+        machine.micro_step();
+
+        assert_eq!(machine.mc, 1);
+    }
+
+    #[test]
+    fn a_microcode_file_with_its_own_fetch_runs_with_it() {
+        let mut lines = vec!["0"; 200];
+
+        // pc++ is in the fetch, and TAKE, ADD, SAVE and HLT leave it out.
+        for (start, ids) in [
+            (0, &["8", "2", "3", "9", "5"][..]),
+            (10, &["4", "2", "18", "7"][..]),
+            (20, &["4", "2", "13", "7"][..]),
+            (40, &["4", "15", "1", "7"][..]),
+            (100, &["19", "7"][..]),
+        ] {
+            lines[start..start + ids.len()].copy_from_slice(ids);
+        }
+
+        let set = InstructionSet::from_mc("own", &lines.join("\r\n")).unwrap();
+        let program = Program::from_ram("sum", include_str!("../../assets/sum.ram")).unwrap();
+
+        let mut machine = Machine::new();
+        machine.instruction_set = set;
+        program.apply(&mut machine);
+        machine.run_steps(100);
+
+        // HLT ran at 3, but the fetch had already moved the PC on.
+        assert!(machine.halted);
+        assert_eq!((machine.memory.read(12), machine.cpu.pc), (12, 4));
+    }
+
+    #[test]
+    fn a_saved_program_carries_the_fetch_of_its_set() {
+        let mut machine = machine_with(&[word(1, 10)]);
+        machine.instruction_set.fetch.insert(0, MicroOp::AccInc);
+
+        let path = crate::utilities::temp_path("fetch.json");
+        Program::from_machine("fetch".to_string(), &machine)
+            .save(&path)
+            .unwrap();
+        let program = Program::load(&path, &InstructionSet::default());
+        std::fs::remove_file(&path).unwrap();
+
+        let set = program.unwrap().instruction_set.unwrap();
+
+        assert_eq!(set.fetch, machine.instruction_set.fetch);
     }
 
     #[test]
@@ -1089,7 +1207,7 @@ mod tests {
             let mut machine = last_cell(InstructionSet::default(), word(8, 0x10));
             machine.set_acc(acc);
 
-            for op in FETCH {
+            for op in instructions::FETCH {
                 machine.manual(op);
             }
 
@@ -1106,7 +1224,7 @@ mod tests {
         // Micro Step: the fetch, pc++, then mc:=0.
         let mut machine = last_cell(InstructionSet::default(), word(0, 0));
 
-        for _ in 0..=FETCH.len() {
+        for _ in 0..=instructions::FETCH.len() {
             machine.micro_step();
 
             assert!(!machine.halted);
@@ -1133,7 +1251,7 @@ mod tests {
         // Back over pc++, then the end of the instruction: it did not run past the cell.
         let mut machine = last_cell(InstructionSet::default(), word(0, 0));
 
-        for _ in 0..=FETCH.len() {
+        for _ in 0..=instructions::FETCH.len() {
             machine.micro_step();
         }
 
@@ -1155,7 +1273,7 @@ mod tests {
         // Back over a jump that was taken, then not taken: it ran past the cell after all.
         let mut machine = last_cell(InstructionSet::default(), word(8, 0x10));
 
-        for _ in 0..FETCH.len() + 2 {
+        for _ in 0..instructions::FETCH.len() + 2 {
             machine.micro_step();
         }
 
@@ -1187,7 +1305,7 @@ mod tests {
         for (index, forget) in forgets.into_iter().enumerate() {
             let mut machine = last_cell(InstructionSet::default(), word(0, 0));
 
-            for _ in 0..=FETCH.len() {
+            for _ in 0..=instructions::FETCH.len() {
                 machine.micro_step();
             }
 
@@ -1486,7 +1604,7 @@ mod tests {
                 machine.instruction_set = preset.clone();
                 machine.cpu.pc = 1;
 
-                for op in FETCH {
+                for op in instructions::FETCH {
                     machine.manual(op);
                 }
 
@@ -1738,7 +1856,7 @@ mod tests {
 
         let next = machine.next_word();
 
-        for op in FETCH {
+        for op in instructions::FETCH {
             machine.manual(op);
         }
 

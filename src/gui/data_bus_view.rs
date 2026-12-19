@@ -177,7 +177,7 @@ fn arrow_head(tip: Pos2, half_width: f32, shoulder: f32, color: Color32) -> Shap
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::machine::{FETCH, InstructionSet};
+    use crate::machine::InstructionSet;
 
     fn marie() -> Machine {
         let mut machine = Machine::new();
@@ -206,7 +206,7 @@ mod tests {
         let mut machine = marie();
         machine.memory.write(0, 0x8400);
 
-        for op in FETCH {
+        for op in machine.instruction_set.fetch.clone() {
             machine.manual(op);
         }
 
