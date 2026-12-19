@@ -195,7 +195,8 @@ von-neumann-machine-simulator run tests/programs/lmc-add.asm --machine lmc --inp
   A `.ram` file runs on `johnny` or `bonsai`, a `.mas` file only on `marie`, and every
   file is checked against the machine it runs on, as **Open Program** does.
 - `--input 1,2,-3` is what `IN` reads. `0x` and `0b` values are words in the machine's
-  encoding, so `0xFFFF` is -1 on MARIE.
+  encoding, so `0xFFFF` is -1 on MARIE. `--input ""` is no input; an empty item between
+  commas is an error.
 - `--max-steps N` stops after `N` instructions (100000 by default).
 - `--trace` prints every instruction to stderr: address, word, mnemonic and the
   accumulator after it.

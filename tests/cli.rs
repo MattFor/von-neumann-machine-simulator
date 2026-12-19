@@ -275,6 +275,25 @@ fn a_bad_ram_line_is_reported_with_its_line_and_text() {
     assert!(large.contains(".ram: line 2: 99999999999 is out of range"), "{large}");
 }
 
+#[test]
+fn an_empty_input_is_no_input() {
+    let countdown = "tests/programs/lmc-countdown.asm";
+    let plain = run(&[countdown, "--machine", "lmc"]);
+
+    assert_eq!(run(&[countdown, "--machine", "lmc", "--input", ""]), plain);
+}
+
+#[test]
+fn an_empty_input_item_is_named_by_its_position() {
+    for (input, item) in [("1,", 2), ("1,,2", 2), (",1", 1)] {
+        let (stdout, stderr, code) = run(&[ADD, "--machine", "lmc", "--input", input]);
+
+        assert_eq!((stdout.as_str(), code), ("", 1), "{input}");
+        let message = format!("error: --input item {item} is empty\n");
+
+        assert!(stderr.starts_with(&message), "{input}: {stderr}");
+    }
+}
 
 #[test]
 fn input_words_are_read_in_the_machines_encoding() {

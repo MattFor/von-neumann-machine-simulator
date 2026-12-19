@@ -20,7 +20,8 @@ Options:
                     the file, Johnny for .ram. An .asm file needs it; a .ram file
                     runs on johnny or bonsai, a .mas file always on MARIE
   --input <values>  numbers for IN to read, separated by commas: --input 1,2,-3. 0x and 0b
-                    are words in the machine's encoding, so 0xFFFF is -1 on MARIE
+                    are words in the machine's encoding, so 0xFFFF is -1 on MARIE. An empty
+                    value is no input; an empty item between commas is an error
   --max-steps <n>   how many instructions to run at most (default 100000)
   --trace           print every instruction to stderr: address, word, mnemonic, accumulator
   -h, --help        print this
@@ -112,7 +113,14 @@ fn parse(args: &[String]) -> anyhow::Result<Options> {
 
             // Read once the machine is known, since its encoding decides what 0xFFFF is.
             "--input" if !convert => {
-                options.input = value()?.split(',').map(str::to_string).collect();
+                let raw = value()?;
+
+                // "" is no input; an empty item among others fails in run.
+                options.input = if raw.trim().is_empty() {
+                    Vec::new()
+                } else {
+                    raw.split(',').map(str::to_string).collect()
+                };
             }
 
             "--max-steps" if !convert => {
@@ -183,7 +191,13 @@ fn run(options: Options) -> anyhow::Result<i32> {
 
     let format = machine.instruction_set.format;
 
-    for raw in &options.input {
+    for (index, raw) in options.input.iter().enumerate() {
+        anyhow::ensure!(
+            !raw.trim().is_empty(),
+            "--input item {} is empty",
+            index + 1
+        );
+
         let value = format
             .parse_input(raw)
             .ok_or_else(|| anyhow::anyhow!("{raw} is not a number or a word of this machine"))?;
