@@ -20,7 +20,8 @@ Options:
                     the file, Johnny for .ram. An .asm file needs it; a .ram file
                     runs on johnny or bonsai, a .mas file always on MARIE
   --input <values>  numbers for IN to read, separated by commas: --input 1,2,-3. 0x and 0b
-                    are words in the machine's encoding, so 0xFFFF is -1 on MARIE
+                    are words in the machine's encoding, so 0xFFFF is -1 on MARIE. An empty
+                    value is no input; an empty item between commas is an error
   --max-steps <n>   how many instructions to run at most (default 100000)
   --trace           print every instruction to stderr: address, word, mnemonic, accumulator
   -h, --help        print this
@@ -112,7 +113,14 @@ fn parse(args: &[String]) -> anyhow::Result<Options> {
 
             // Read once the machine is known, since its encoding decides what 0xFFFF is.
             "--input" if !convert => {
-                options.input = value()?.split(',').map(str::to_string).collect();
+                let raw = value()?;
+
+                // "" is no input; an empty item among others fails in run.
+                options.input = if raw.trim().is_empty() {
+                    Vec::new()
+                } else {
+                    raw.split(',').map(str::to_string).collect()
+                };
             }
 
             "--max-steps" if !convert => {
@@ -183,7 +191,13 @@ fn run(options: Options) -> anyhow::Result<i32> {
 
     let format = machine.instruction_set.format;
 
-    for raw in &options.input {
+    for (index, raw) in options.input.iter().enumerate() {
+        anyhow::ensure!(
+            !raw.trim().is_empty(),
+            "--input item {} is empty",
+            index + 1
+        );
+
         let value = format
             .parse_input(raw)
             .ok_or_else(|| anyhow::anyhow!("{raw} is not a number or a word of this machine"))?;
@@ -191,10 +205,13 @@ fn run(options: Options) -> anyhow::Result<i32> {
         machine.push_input(value);
     }
 
-    // The instruction's line first, then what it printed, such as its error.
-    let stop = machine.run(options.max_steps, |machine, address, instruction| {
-        if options.trace {
-            let address = format.operand_text(address as i32);
+    // The instruction's line first, then what it printed, such as its error. A fetch that halted
+    // before it read ran no instruction.
+    let stop = machine.run(options.max_steps, |machine, cell, instruction| {
+        if options.trace
+            && let Some(cell) = cell
+        {
+            let address = format.operand_text(cell as i32);
             let acc = machine.cpu.acc;
 
             print(io::stderr(), format_args!("{address}  {instruction}  acc {acc}"));
@@ -206,10 +223,12 @@ fn run(options: Options) -> anyhow::Result<i32> {
     print_output(&mut machine);
 
     let at = format.operand_text(machine.cpu.pc as i32);
+    // The PC stayed, so the next fetch reads the instruction that kept it again.
+    let kept = format.operand_text(machine.next_cell() as i32);
     let limit = options.max_steps;
     let (code, reason) = match stop {
         Stop::Halted if machine.halted => (0, format!("halted at {at}")),
-        Stop::Halted => (0, format!("stopped at {at}, which keeps the program counter")),
+        Stop::Halted => (0, format!("stopped at {kept}, which keeps the program counter")),
         Stop::StepLimit => (2, format!("stopped at {at}: reached the step limit of {limit}")),
         Stop::NoInput => (3, format!("stopped at {at}: waiting for input and none is left")),
     };

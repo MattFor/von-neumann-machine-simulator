@@ -199,8 +199,37 @@ fn a_json_file_is_checked_against_the_machine_it_runs_on() {
     let converted = convert(&["assets/countdown.json", &out, "--machine", "lmc"]);
 
     assert_eq!((ran.0.as_str(), ran.2), ("", 1));
-    assert!(ran.1.contains("an LMC program has at most 100 cells"), "{}", ran.1);
+    assert!(ran.1.contains("every word of the LMC set is between -999 and 999"), "{}", ran.1);
     assert_eq!(ran, converted);
+    assert!(fs::metadata(&out).is_err());
+}
+
+// Words past the last cell never run. An older save may hold them, so the file still runs, but
+// no new file is written with them.
+#[test]
+fn a_program_longer_than_the_machine_runs_but_does_not_convert() {
+    let (json, out) = (temp("long-sap1.json"), temp("long-sap1.asm"));
+    fs::write(
+        &json,
+        r#"{"name":"x","entry_point":0,"memory":[29,59,118,28,224,240,77,28,46,76,96,1,0,6,7,0,0,0,0,224,240]}"#,
+    )
+    .unwrap();
+
+    let ran = run(&[&json, "--machine", "sap1"]);
+    let converted = convert(&[&json, &out, "--machine", "sap1"]);
+    let rewritten = convert(&[&json, &json, "--machine", "sap1"]);
+    fs::remove_file(&json).unwrap();
+
+    assert_eq!((ran.0.as_str(), ran.2), ("42\n", 0));
+
+    for refused in [converted, rewritten] {
+        assert_eq!((refused.0.as_str(), refused.2), ("", 1));
+        assert!(
+            refused.1.contains("the program has 21 words, but the SAP-1 set has 16 cells"),
+            "{}",
+            refused.1
+        );
+    }
     assert!(fs::metadata(&out).is_err());
 }
 
@@ -258,6 +287,41 @@ fn bad_arguments_and_files_exit_with_1() {
 
     assert!(run(&[ADD]).1.contains("--machine"));
     assert_eq!(call(&["frob"]).2, 1);
+}
+
+#[test]
+fn a_bad_ram_line_is_reported_with_its_line_and_text() {
+    let path = temp("bad.ram");
+    fs::write(&path, "1010\n20x1\n10000\n").unwrap();
+    let (stdout, stderr, code) = run(&[&path]);
+    fs::write(&path, "1\n99999999999\n").unwrap();
+    let (_, large, large_code) = run(&[&path]);
+    fs::remove_file(&path).unwrap();
+
+    assert_eq!((stdout.as_str(), code), ("", 1));
+    assert!(stderr.contains(".ram: line 2: 20x1 is not a number"), "{stderr}");
+    assert_eq!(large_code, 1);
+    assert!(large.contains(".ram: line 2: 99999999999 is out of range"), "{large}");
+}
+
+#[test]
+fn an_empty_input_is_no_input() {
+    let countdown = "tests/programs/lmc-countdown.asm";
+    let plain = run(&[countdown, "--machine", "lmc"]);
+
+    assert_eq!(run(&[countdown, "--machine", "lmc", "--input", ""]), plain);
+}
+
+#[test]
+fn an_empty_input_item_is_named_by_its_position() {
+    for (input, item) in [("1,", 2), ("1,,2", 2), (",1", 1)] {
+        let (stdout, stderr, code) = run(&[ADD, "--machine", "lmc", "--input", input]);
+
+        assert_eq!((stdout.as_str(), code), ("", 1), "{input}");
+        let message = format!("error: --input item {item} is empty\n");
+
+        assert!(stderr.starts_with(&message), "{input}: {stderr}");
+    }
 }
 
 #[test]
@@ -443,6 +507,151 @@ fn machine_errors_go_to_stderr() {
 
     assert_eq!((stdout.as_str(), code), ("7\n", 0));
     assert!(stderr.contains("error: division by zero"), "{stderr}");
+}
+
+// In hex, ADD and DEC are numbers too: after a directive they are its number, not an instruction.
+#[test]
+fn hex_numbers_spelled_like_mnemonics_after_a_directive_are_numbers() {
+    let (marie, sap1) = (temp("spelled.asm"), temp("spelled-sap1.asm"));
+    fs::write(&marie, "ORG ADD\nLoad DEC\nOutput\nHalt\nORG DEC\nHEX BAD\nEND ADD\n").unwrap();
+    fs::write(&sap1, "DAT ADD\n").unwrap();
+
+    let (stdout, stderr, code) = run(&[&marie, "--machine", "marie", "--trace"]);
+    let refused = run(&[&sap1, "--machine", "sap1"]);
+    fs::remove_file(&marie).unwrap();
+    fs::remove_file(&sap1).unwrap();
+
+    assert_eq!((stdout.as_str(), code), ("2989\n", 0), "{stderr}");
+    assert!(stderr.starts_with("ADD  1.DEC  Load DEC"), "{stderr}");
+    assert_eq!((refused.0.as_str(), refused.2), ("", 1));
+    assert!(refused.1.contains("line 1: ADD is out of range, 0 to FF"), "{}", refused.1);
+}
+
+// With Halt past the end, an instruction in the last cell still jumps; any other halts there.
+#[test]
+fn a_jump_in_the_last_cell_jumps_and_anything_else_halts_there() {
+    let path = temp("last-cell.json");
+    let file = |last: i32| {
+        // OUT and HALT at 10, the word in FF.
+        let mut memory = vec![0; 256];
+        memory[0x10] = 0x0A00;
+        memory[0x11] = 0xFF00;
+        memory[0xFF] = last;
+        let set = r#"{"name":"Halt","format":{"pc_overflow":"Halt"},"definitions":[
+            {"code":8,"mnemonic":"JZ","opcode":"JumpIfZero"},
+            {"code":10,"mnemonic":"OUT","opcode":"Output"},
+            {"code":255,"mnemonic":"HALT","opcode":"Halt"}]}"#;
+
+        fs::write(
+            &path,
+            format!(r#"{{"name":"x","entry_point":255,"memory":{memory:?},"instruction_set":{set}}}"#),
+        )
+        .unwrap();
+
+        run(&[&path])
+    };
+
+    let jumped = file(0x0810);
+    let halted = file(0);
+    fs::remove_file(&path).unwrap();
+
+    assert_eq!((jumped.0.as_str(), jumped.2), ("0\n", 0), "{}", jumped.1);
+    assert!(jumped.1.contains("halted at 11"), "{}", jumped.1);
+    assert_eq!((halted.0.as_str(), halted.2), ("", 0), "{}", halted.1);
+    assert!(halted.1.contains("halted at FF"), "{}", halted.1);
+}
+
+// A fetch that moves the PC on first runs the instruction after the cell the PC was on.
+#[test]
+fn the_trace_shows_the_cell_a_fetch_that_moves_the_pc_first_read() {
+    let path = temp("moving-first.json");
+    // HALT at 0, then LOAD 10, OUT and HALT; none of them moves the PC.
+    let mut memory = vec![0; 17];
+    memory[..4].copy_from_slice(&[0xFF00, 0x0110, 0x0A00, 0xFF00]);
+    memory[0x10] = 42;
+    let set = r#"{"name":"First","fetch":["PcInc","PcToAb","RamToDb","DbToIns","InsToMc"],
+        "definitions":[
+        {"code":1,"mnemonic":"LOAD","opcode":"Custom","micro":["InsToAb","RamToDb","DbToAcc","McZero"]},
+        {"code":10,"mnemonic":"OUT","opcode":"Custom","micro":["Output","McZero"]},
+        {"code":255,"mnemonic":"HALT","opcode":"Halt"}]}"#;
+
+    fs::write(
+        &path,
+        format!(r#"{{"name":"x","entry_point":0,"memory":{memory:?},"instruction_set":{set}}}"#),
+    )
+    .unwrap();
+
+    let (stdout, stderr, code) = run(&[&path, "--trace"]);
+    fs::remove_file(&path).unwrap();
+
+    assert_eq!((stdout.as_str(), code), ("42\n", 0), "{stderr}");
+    assert_eq!(
+        stderr,
+        "01  01.10  LOAD 10  acc 42\n02  0A.00  OUT 00  acc 42\n03  FF.00  HALT 00  acc 42\n\
+         halted at 03\n"
+    );
+}
+
+// stdout, stderr and the exit code of a run of `memory` on its own `set`, from 0.
+fn run_own(name: &str, memory: &[i32], set: &str, args: &[&str]) -> (String, String, i32) {
+    let path = temp(name);
+    let program =
+        format!(r#"{{"name":"x","entry_point":0,"memory":{memory:?},"instruction_set":{set}}}"#);
+    fs::write(&path, program).unwrap();
+
+    let result = run(&[&[path.as_str()], args].concat());
+    fs::remove_file(&path).unwrap();
+
+    result
+}
+
+// The cell that reaches the instruction register is the one the last pc->ab before ram->db names.
+#[test]
+fn the_trace_shows_the_cell_the_read_before_db_ins_took() {
+    // LOAD 10, OUT and HALT at 02, 04 and 06; none of them moves the PC.
+    let mut memory = vec![0; 17];
+    memory[2..7].copy_from_slice(&[0x0110, 0, 0x0A00, 0, 0xFF00]);
+    memory[0x10] = 42;
+    let set = r#"{"name":"Two",
+        "fetch":["PcInc","PcToAb","PcInc","PcToAb","RamToDb","DbToIns","InsToMc"],
+        "definitions":[
+        {"code":1,"mnemonic":"LOAD","opcode":"Custom","micro":["InsToAb","RamToDb","DbToAcc","McZero"]},
+        {"code":10,"mnemonic":"OUT","opcode":"Custom","micro":["Output","McZero"]},
+        {"code":255,"mnemonic":"HALT","opcode":"Halt"}]}"#;
+
+    let (stdout, stderr, code) = run_own("two-pc-ab.json", &memory, set, &["--trace"]);
+
+    assert_eq!((stdout.as_str(), code), ("42\n", 0), "{stderr}");
+    assert_eq!(
+        stderr,
+        "02  01.10  LOAD 10  acc 42\n04  0A.00  OUT 00  acc 42\n06  FF.00  HALT 00  acc 42\n\
+         halted at 06\n"
+    );
+}
+
+// Run stops on JMP 01 in 02, as the fetch moves the PC on first; the standard one on JMP 00 in 00.
+#[test]
+fn a_stop_on_an_instruction_that_keeps_the_pc_names_its_cell() {
+    let set = |fetch: &str| {
+        format!(
+            r#"{{"name":"Stays","format":{{"stop_when_pc_stays":true}},{fetch}"definitions":[
+            {{"code":7,"mnemonic":"JMP","opcode":"Jump"}},
+            {{"code":10,"mnemonic":"OUT","opcode":"Custom","micro":["Output","McZero"]}}]}}"#
+        )
+    };
+    let first = r#""fetch":["PcInc","PcToAb","RamToDb","DbToIns","InsToMc"],"#;
+
+    let moving = run_own("stays-first.json", &[0, 0x0A00, 0x0701], &set(first), &[]);
+    let standard = run_own("stays.json", &[0x0700], &set(""), &[]);
+
+    assert_eq!(
+        (moving.0.as_str(), moving.1.as_str(), moving.2),
+        ("0\n", "stopped at 02, which keeps the program counter\n", 0)
+    );
+    assert_eq!(
+        (standard.0.as_str(), standard.1.as_str(), standard.2),
+        ("", "stopped at 00, which keeps the program counter\n", 0)
+    );
 }
 
 #[test]

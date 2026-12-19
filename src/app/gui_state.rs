@@ -168,18 +168,17 @@ impl AppState {
         if self.machine.run_steps(steps) {
             self.running = false;
             let machine = &self.machine;
-            let pc = machine.cpu.pc;
+            let text = |cell: u16| machine.instruction_set.format.operand_text(cell as i32);
 
-            // Off a breakpoint, the format stopped it on an instruction that kept the pc.
-            self.status_message = format!(
-                "{} at {}",
-                if machine.breakpoints.contains(&pc) {
-                    "Breakpoint"
-                } else {
-                    "Stopped"
-                },
-                machine.instruction_set.format.operand_text(pc as i32)
-            );
+            // Off a breakpoint, the format stopped it on an instruction that kept the pc, which
+            // the next fetch reads again.
+            self.status_message = match machine
+                .next_fetch()
+                .filter(|cell| machine.breakpoints.contains(cell))
+            {
+                Some(cell) => format!("Breakpoint at {}", text(cell)),
+                None => format!("Stopped at {}", text(machine.next_cell())),
+            };
         }
 
         self.time_accumulator -= steps as f64 * secs_per_instruction;
@@ -438,13 +437,19 @@ impl AppState {
 
         let Some(path) = rfd::FileDialog::new()
             .add_filter("Instruction set", &["json"])
+            .add_filter("Johnny microcode", &["mc"])
             .set_file_name(format!("{name}.json"))
             .save_file()
         else {
             return;
         };
 
-        match self.machine.instruction_set.save(&path) {
+        self.save_set_at(&path);
+    }
+
+    // A name ending in .mc saves Johnny microcode, anything else JSON.
+    pub fn save_set_at(&mut self, path: &Path) {
+        match self.machine.instruction_set.save(path) {
             Ok(()) => {
                 self.status_message = format!("Saved to {}", path.display());
             }
@@ -597,10 +602,10 @@ mod tests {
         let mut signed = InstructionSet::johnny();
         signed.format.data_encoding = crate::machine::DataEncoding::Lmc;
 
-        for (preset, set, path, from, cells) in [
-            (3, InstructionSet::lmc(), &json, 3, 100),
-            (1, signed.clone(), &ram, 1, 1000),
-            (1, signed, &ram, 0, 1000),
+        for (preset, set, path, from, name) in [
+            (3, InstructionSet::lmc(), &json, 3, "LMC"),
+            (1, signed.clone(), &ram, 1, "Johnny"),
+            (1, signed, &ram, 0, "Johnny"),
         ] {
             let mut state = AppState::new();
             state.switch(preset);
@@ -616,8 +621,7 @@ mod tests {
             assert_eq!(
                 state.status_message,
                 format!(
-                    "Could not load program: an LMC program has at most {cells} cells, each \
-                     between -999 and 999"
+                    "Could not load program: every word of the {name} set is between -999 and 999"
                 )
             );
         }
@@ -644,6 +648,37 @@ mod tests {
         assert_eq!(
             state.status_message,
             "Could not load instruction set: instruction codes must be between 0 and 10"
+        );
+    }
+
+    #[test]
+    fn save_set_writes_microcode_for_mc_names_and_says_why_it_cannot() {
+        let mc = temp_path("gui-saved.mc");
+        let mut state = AppState::new();
+
+        state.save_set_at(&mc);
+
+        assert!(!mc.exists());
+        assert_eq!(
+            state.status_message,
+            "Could not save instruction set: a .mc file holds Johnny's words: radix 10, 2 code \
+             digits and 3 operand digits"
+        );
+
+        state.pick(1);
+        state.save_set_at(&mc);
+        let text = std::fs::read_to_string(&mc).unwrap();
+        state.open_set_at(&mc);
+        std::fs::remove_file(&mc).unwrap();
+
+        assert!(text.starts_with("8\r\n2\r\n3\r\n5\r\n0\r\n"));
+        assert!(text.ends_with(
+            "\r\nFETCH\r\nTAKE\r\nADD\r\nSUB\r\nSAVE\r\nJMP\r\nTST\r\nINC\r\nDEC\r\nNULL\r\nHLT"
+        ));
+        assert_eq!(state.preset, 1);
+        assert_eq!(
+            state.status_message,
+            format!("Loaded the {} instruction set", state.machine.instruction_set.name)
         );
     }
 
@@ -726,6 +761,44 @@ mod tests {
         }
 
         assert!((107..=108).contains(&state.machine.cpu.pc), "{}", state.machine.cpu.pc);
+    }
+
+    // JMP 00 in 01 keeps the PC on 00, from where the fetch reads 01 again.
+    #[test]
+    fn a_stop_on_an_instruction_that_keeps_the_pc_names_its_cell() {
+        use crate::machine::MicroOp::*;
+
+        let mut state = AppState::new();
+        let machine = &mut state.machine;
+        machine.instruction_set.fetch = vec![PcInc, PcToAb, RamToDb, DbToIns, InsToMc];
+        machine.instruction_set.format.stop_when_pc_stays = true;
+        machine.memory.load(&[0, 0x0700]);
+        state.speed = MAX_SPEED;
+        state.running = true;
+        let start = state.last_tick;
+
+        state.tick(start + Duration::from_secs(1));
+
+        assert_eq!((state.running, state.machine.cpu.pc), (false, 0));
+        assert_eq!(state.status_message, "Stopped at 01");
+    }
+
+    // NOP moves the PC on as well, so the PC never stops on the breakpoint at 3.
+    #[test]
+    fn a_breakpoint_is_named_by_its_cell_also_when_the_fetch_moves_the_pc_first() {
+        use crate::machine::MicroOp::*;
+
+        let mut state = AppState::new();
+        state.machine.instruction_set.fetch = vec![PcInc, PcToAb, RamToDb, DbToIns, InsToMc];
+        state.machine.breakpoints.insert(3);
+        state.speed = MAX_SPEED;
+        state.running = true;
+        let start = state.last_tick;
+
+        state.tick(start + Duration::from_secs(1));
+
+        assert_eq!((state.running, state.machine.cpu.pc), (false, 2));
+        assert_eq!(state.status_message, "Breakpoint at 03");
     }
 
     #[test]

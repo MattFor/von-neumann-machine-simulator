@@ -3,6 +3,9 @@ use egui::Ui;
 use super::{listing, radix_drag};
 use crate::machine::{Definition, InstructionSet, Machine, MicroOp, Opcode};
 
+// Room for the longest name of a preset, MARIE's `Skipcond <0`.
+const MNEMONIC_WIDTH: f32 = 110.0;
+
 // Whether two definitions are tried for the same words at the same step of decoding, so that the
 // later one loses them. A fixed operand is tried before a mask, and both before none at all.
 fn overlap(a: &Definition, b: &Definition, max_operand: i32) -> bool {
@@ -31,11 +34,54 @@ pub fn duplicates(set: &InstructionSet) -> Vec<bool> {
         .collect()
 }
 
+// A click on a step removes it, + adds one at the end.
+fn edit_steps(ui: &mut Ui, steps: &mut Vec<MicroOp>) {
+    let mut removed = None;
+
+    for (step, op) in steps.iter().enumerate() {
+        let (label, hint) = op.info();
+
+        if ui
+            .small_button(label)
+            .on_hover_text(format!("{hint}\nClick to remove this step"))
+            .clicked()
+        {
+            removed = Some(step);
+        }
+    }
+
+    if let Some(step) = removed {
+        steps.remove(step);
+    }
+
+    ui.menu_button("+", |ui| {
+        for op in MicroOp::ALL {
+            let (label, hint) = op.info();
+
+            if ui.button(label).on_hover_text(hint).clicked() {
+                steps.push(op);
+            }
+        }
+    })
+    .response
+    .on_hover_text("Add a micro step at the end");
+}
+
 pub fn show(ui: &mut Ui, machine: &mut Machine) {
     ui.horizontal(|ui| {
         ui.label("Name");
 
         ui.add(egui::TextEdit::singleline(&mut machine.instruction_set.name).desired_width(160.0));
+    });
+
+    ui.horizontal(|ui| {
+        ui.label("Fetch").on_hover_text(
+            "What the control unit does before every instruction: read the cell the program \
+             counter points at into the instruction register, then ins->mc hands over to that \
+             instruction's steps",
+        );
+
+        edit_steps(ui, &mut machine.instruction_set.fetch);
     });
 
     // Such a set would not load back, nor save with a program.
@@ -120,9 +166,10 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
 
                         definition.operand_mask = masked.then_some(mask);
 
-                        ui.add(
-                            egui::TextEdit::singleline(&mut definition.mnemonic)
-                                .desired_width(110.0),
+                        // Sized here: a grid cell would cut the field to the width of its heading.
+                        ui.add_sized(
+                            [MNEMONIC_WIDTH, ui.spacing().interact_size.y],
+                            egui::TextEdit::singleline(&mut definition.mnemonic),
                         );
 
                         let before = definition.opcode;
@@ -169,40 +216,11 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
                         );
 
                         ui.horizontal(|ui| {
-                            if definition.opcode != Opcode::Custom {
+                            if definition.opcode == Opcode::Custom {
+                                edit_steps(ui, &mut definition.micro);
+                            } else {
                                 ui.weak(listing(definition.steps()));
-                                return;
                             }
-
-                            let mut removed_step = None;
-
-                            for (step, op) in definition.micro.iter().enumerate() {
-                                let (label, hint) = op.info();
-
-                                if ui
-                                    .small_button(label)
-                                    .on_hover_text(format!("{hint}\nClick to remove this step"))
-                                    .clicked()
-                                {
-                                    removed_step = Some(step);
-                                }
-                            }
-
-                            if let Some(step) = removed_step {
-                                definition.micro.remove(step);
-                            }
-
-                            ui.menu_button("+", |ui| {
-                                for op in MicroOp::ALL {
-                                    let (label, hint) = op.info();
-
-                                    if ui.button(label).on_hover_text(hint).clicked() {
-                                        definition.micro.push(op);
-                                    }
-                                }
-                            })
-                            .response
-                            .on_hover_text("Add a micro step at the end");
                         });
 
                         ui.end_row();

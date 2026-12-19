@@ -1,7 +1,7 @@
 use egui::{Key, KeyboardShortcut, Modifiers, Ui};
 
 use super::{action, listing, micro_buttons};
-use crate::machine::{Definition, FETCH, Machine, MicroOp, Opcode};
+use crate::machine::{Definition, Machine, MicroOp, Opcode};
 
 const MICRO_STEP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F11);
 
@@ -59,15 +59,14 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
     ui.separator();
 
     // While fetching, the instruction about to be fetched is previewed.
-    let raw = if machine.executing {
-        machine.cpu.ir as i32
-    } else {
-        machine.next_word()
-    };
-    let (code, operand) = machine.instruction_set.split(raw);
+    let (code, operand) = machine.instruction_set.split(machine.upcoming_word());
 
     for (title, steps, active) in [
-        ("Fetch".to_string(), &FETCH[..], !machine.executing),
+        (
+            "Fetch".to_string(),
+            &machine.instruction_set.fetch[..],
+            !machine.executing,
+        ),
         (
             machine.instruction_set.mnemonic_for(code, operand),
             machine.instruction_set.steps_for(code, operand),
@@ -118,7 +117,7 @@ fn record(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
             .selectable_label(recording, label)
             .on_hover_text(
                 "Record a new instruction: every micro step button pressed is noted down, \
-                 and stopping adds them to the instruction set. End with pc++",
+                 and stopping adds them to the instruction set. End with pc++, then mc:=0",
             )
             .clicked()
         {
