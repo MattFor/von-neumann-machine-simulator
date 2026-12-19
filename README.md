@@ -166,7 +166,8 @@ count:  DAT 5
   label can stand in for one. Where B or D is a digit, as in hex, `0B` and `0D` are
   just numbers, so MARIE's `HEX 0D05` is `D05`. A label is letters, digits and `_`, not
   starting with a digit. It ends in `:` or MARIE's `,`, or is LMC's first word that is
-  not a mnemonic (a directive's name counts as a label there).
+  not a mnemonic (a directive's name counts as a label there, unless only a number in
+  its radix follows it: `HEX ADD` is the number `ADD`, and so is `DAT ADD` in hex).
 - `DAT n` (`DAT` alone is 0) writes a number, as do MARIE's `DEC n` and `HEX n`. On
   MARIE, `DEC -1` is stored as `FFFF`. An instruction of the same name wins over
   any directive, like Johnny's `DEC`.

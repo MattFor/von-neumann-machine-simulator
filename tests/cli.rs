@@ -480,6 +480,24 @@ fn machine_errors_go_to_stderr() {
     assert!(stderr.contains("error: division by zero"), "{stderr}");
 }
 
+// In hex, ADD and DEC are numbers too: after a directive they are its number, not an instruction.
+#[test]
+fn hex_numbers_spelled_like_mnemonics_after_a_directive_are_numbers() {
+    let (marie, sap1) = (temp("spelled.asm"), temp("spelled-sap1.asm"));
+    fs::write(&marie, "ORG ADD\nLoad DEC\nOutput\nHalt\nORG DEC\nHEX BAD\nEND ADD\n").unwrap();
+    fs::write(&sap1, "DAT ADD\n").unwrap();
+
+    let (stdout, stderr, code) = run(&[&marie, "--machine", "marie", "--trace"]);
+    let refused = run(&[&sap1, "--machine", "sap1"]);
+    fs::remove_file(&marie).unwrap();
+    fs::remove_file(&sap1).unwrap();
+
+    assert_eq!((stdout.as_str(), code), ("2989\n", 0), "{stderr}");
+    assert!(stderr.starts_with("ADD  1.DEC  Load DEC"), "{stderr}");
+    assert_eq!((refused.0.as_str(), refused.2), ("", 1));
+    assert!(refused.1.contains("line 1: ADD is out of range, 0 to FF"), "{}", refused.1);
+}
+
 #[test]
 fn the_trace_shows_an_instruction_before_its_error() {
     let path = temp("divide-by-zero-traced.asm");

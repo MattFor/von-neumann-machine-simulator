@@ -98,6 +98,17 @@ pub fn number(token: &str, radix: u32) -> Option<i32> {
     i32::from_str_radix(digits, radix).ok()
 }
 
+// Whether `token` is a number in the radix of the directive `word`.
+fn is_directive_number(set: &InstructionSet, word: &str, token: &str) -> bool {
+    let radix = match op(set, word) {
+        Some(Op::Data(radix, _)) => radix,
+        Some(Op::Org | Op::End) => set.format.radix,
+        Some(Op::Instruction(_)) | None => return false,
+    };
+
+    number(token, radix).is_some()
+}
+
 // A label starts with a letter or _, so that it never reads as a decimal number.
 fn is_name(token: &str) -> bool {
     token.starts_with(|c: char| c.is_alphabetic() || c == '_')
@@ -144,11 +155,13 @@ pub fn assemble(text: &str, set: &InstructionSet) -> Result<(Vec<i32>, u16), Vec
         let mut words: Vec<&str> = rest.split_whitespace().collect();
 
         // LMC marks none: a first word that is no mnemonic, even a directive's name, followed by
-        // a mnemonic or directive.
+        // a mnemonic or directive. A directive with just a number after it, like DAT ADD in hex,
+        // is that directive.
         if label.is_none()
             && words.len() > 1
             && instruction(set, words[0]).is_none()
             && op(set, words[1]).is_some()
+            && !(words.len() == 2 && is_directive_number(set, words[0], words[1]))
         {
             label = Some(words.remove(0));
         }
@@ -816,6 +829,55 @@ mod tests {
         assert_eq!(
             assemble("DEC     LDA DEC\n        BRA DEC", &InstructionSet::lmc()),
             Ok((vec![500, 600], 0))
+        );
+    }
+
+    #[test]
+    fn a_directive_with_a_number_spelled_like_a_mnemonic_is_no_label() {
+        let standard = InstructionSet::default();
+        let marie = InstructionSet::marie();
+
+        assert_eq!(assemble("DAT ADD", &standard), Ok((vec![0xADD], 0)));
+        assert_eq!(assemble("DAT DEC", &standard), Ok((vec![0xDEC], 0)));
+        assert_eq!(assemble("HEX ADD\nHalt", &marie), Ok((vec![0xADD, 0x7000], 0)));
+        assert_eq!(assemble("HEX DEC", &marie), Ok((vec![0xDEC], 0)));
+        assert_eq!(assemble("Halt\nEND ADD", &marie), Ok((vec![0x7000], 0xADD)));
+
+        let (memory, entry_point) = assemble("ORG ADD\nHalt", &marie).unwrap();
+
+        assert_eq!((entry_point, &memory[0xADD..]), (0xADD, &[0x7000][..]));
+        assert!(memory[..0xADD].iter().all(|word| *word == 0));
+        assert_eq!(
+            assemble("DAT ADD", &InstructionSet::sap1()),
+            Err(vec!["line 1: ADD is out of range, 0 to FF".to_string()])
+        );
+
+        // A microcode set without names calls its instructions by their codes.
+        let mut lines = vec!["0"; 200];
+        lines[50] = "7";
+        let microcode = InstructionSet::from_mc("unnamed", &lines.join("\n")).unwrap();
+
+        assert_eq!(microcode.mnemonic_for(5, 0), "05");
+        assert_eq!(assemble("DAT 05", &microcode), Ok((vec![5], 0)));
+
+        round_trip(&[0xADD, 0xDEC], 0, &standard);
+    }
+
+    // Where the words can't be a directive and its number, the directive's name is a label: with
+    // an operand after the mnemonic, in LMC's decimal, or with a colon.
+    #[test]
+    fn a_directive_named_label_still_works_where_its_number_cannot() {
+        let standard = InstructionSet::default();
+        let lmc = InstructionSet::lmc();
+
+        assert_eq!(assemble("DAT ADD 5\nJMP DAT", &standard), Ok((vec![0x0305, 0x0700], 0)));
+        assert_eq!(assemble("DAT: ADD", &standard), Ok((vec![0x0300], 0)));
+        assert_eq!(assemble("DAT ADD\nBRA DAT", &lmc), Ok((vec![100, 600], 0)));
+
+        // HEX reads hex on any machine, so ADD is its number, too large for LMC.
+        assert_eq!(
+            assemble("HEX ADD", &lmc),
+            Err(vec!["line 1: ADD is out of range, 0 to 999".to_string()])
         );
     }
 
