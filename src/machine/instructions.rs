@@ -842,8 +842,11 @@ impl InstructionSet {
         Ok(text)
     }
 
-    // JSON, or Johnny microcode for a name ending in .mc, as load reads them.
+    // JSON, or Johnny microcode for a name ending in .mc, as load reads them. A set that would
+    // not load back is not written.
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
+        self.check()?;
+
         let text = if is_mc(path) {
             self.to_mc()?
         } else {
@@ -1252,6 +1255,18 @@ mod tests {
         let text = r#"{"name":"s","format":{"radix":16,"operand_digits":3},"definitions":[]}"#;
 
         assert!(load("wide.json", text).is_err());
+    }
+
+    #[test]
+    fn a_set_that_would_not_load_back_is_not_saved() {
+        let path = crate::utilities::temp_path("no-fetch.json");
+        let mut set = InstructionSet::default();
+        set.fetch.clear();
+
+        let error = set.save(&path).unwrap_err();
+
+        assert_eq!(error.to_string(), "the fetch needs at least one micro step");
+        assert!(!path.exists());
     }
 
     #[test]
