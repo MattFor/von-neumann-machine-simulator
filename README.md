@@ -58,4 +58,8 @@ cargo test
 
 ## Contributing
 
-Created By MattFor and Krisunio
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE). By [MattFor](https://github.com/MattFor) and [Krisuniooo](https://github.com/Krisuniooo).

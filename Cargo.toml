@@ -2,6 +2,8 @@
 name = "von-neumann-machine-simulator"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+authors = ["MattFor <mattfor@relaxy.xyz>", "Krisuniooo"]
 
 [dependencies]
 eframe = { version = "0.38", features = ["persistence"] }
