@@ -3,6 +3,9 @@ use egui::Ui;
 use super::{listing, radix_drag};
 use crate::machine::{Definition, InstructionSet, Machine, MicroOp, Opcode};
 
+// Room for the longest name of a preset, MARIE's `Skipcond <0`.
+const MNEMONIC_WIDTH: f32 = 110.0;
+
 // Whether two definitions are tried for the same words at the same step of decoding, so that the
 // later one loses them. A fixed operand is tried before a mask, and both before none at all.
 fn overlap(a: &Definition, b: &Definition, max_operand: i32) -> bool {
@@ -163,9 +166,10 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
 
                         definition.operand_mask = masked.then_some(mask);
 
-                        ui.add(
-                            egui::TextEdit::singleline(&mut definition.mnemonic)
-                                .desired_width(110.0),
+                        // Sized here: a grid cell would cut the field to the width of its heading.
+                        ui.add_sized(
+                            [MNEMONIC_WIDTH, ui.spacing().interact_size.y],
+                            egui::TextEdit::singleline(&mut definition.mnemonic),
                         );
 
                         let before = definition.opcode;
