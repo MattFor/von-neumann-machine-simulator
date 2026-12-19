@@ -742,6 +742,10 @@ impl InstructionSet {
                 "{name} has micro steps after mc:=0, which a .mc file drops"
             );
             anyhow::ensure!(
+                !steps[..steps.len() - 1].contains(&MicroOp::InsToMc),
+                "{name} has micro steps after ins->mc, which a .mc file drops"
+            );
+            anyhow::ensure!(
                 steps.len() <= room,
                 "{name} has {} micro steps, but from code {} a .mc file holds {room}",
                 steps.len(),
@@ -1556,6 +1560,30 @@ mod tests {
         assert_eq!(loaded.find(1).unwrap().steps(), set.find(1).unwrap().steps());
         assert_eq!(loaded.find(11).unwrap().steps(), full);
         assert_eq!(loaded.find(12).unwrap().steps(), [PcInc, McZero]);
+    }
+
+    #[test]
+    fn micro_steps_after_ins_mc_are_not_saved_as_microcode() {
+        use MicroOp::*;
+
+        let mut fetch = InstructionSet::johnny();
+        fetch.fetch.push(McZero);
+
+        let mut instruction = InstructionSet::johnny();
+        instruction.definitions.push(custom(11, "AGAIN", vec![PcInc, InsToMc, AccInc, McZero]));
+
+        for (set, reason) in [
+            (fetch, "the fetch has micro steps after ins->mc, which a .mc file drops"),
+            (instruction, "AGAIN at code 11 has micro steps after ins->mc, which a .mc file drops"),
+        ] {
+            assert_eq!(set.to_mc().unwrap_err().to_string(), reason);
+        }
+
+        // A file that has them loads without them, as Johnny never reaches them.
+        let text = JOHNNY_MC.replacen("8;2;3;5;0", "8;2;3;5;9", 1).replace(';', "\r\n");
+        let loaded = InstructionSet::from_mc("dead", &text).unwrap();
+
+        assert_eq!(loaded.fetch, InstructionSet::johnny().fetch);
     }
 
     #[test]
