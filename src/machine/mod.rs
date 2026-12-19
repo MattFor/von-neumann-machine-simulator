@@ -24,13 +24,7 @@ const MICRO_LIMIT: usize = 1000;
 // How many steps Back can undo.
 const HISTORY_LIMIT: usize = 4096;
 
-// The micro steps that put a new address on the address bus, and a new word on the data bus.
-const TO_AB: [MicroOp; 4] = [
-    MicroOp::PcToAb,
-    MicroOp::InsToAb,
-    MicroOp::DbToAb,
-    MicroOp::AbLast,
-];
+// The micro steps that put a new word on the data bus.
 const TO_DB: [MicroOp; 6] = [
     MicroOp::RamToDb,
     MicroOp::InsToDb,
@@ -57,6 +51,8 @@ struct Undo {
     executing: bool,
     mc: usize,
     past_end: bool,
+    bus_cell: Option<u16>,
+    ir_cell: Option<u16>,
     output: usize,
     recorded: bool,
     changes: Vec<Change>,
@@ -88,6 +84,12 @@ pub struct Machine {
 
     // The PC ran past the last cell in this instruction; Halt halts at its end unless it jumps.
     past_end: bool,
+
+    // The cell the word on the data bus was read from, and the one the word in the instruction
+    // register was; None for a word that came from anywhere else. Kept, as the address bus
+    // can move after the read, by a step or by hand.
+    bus_cell: Option<u16>,
+    ir_cell: Option<u16>,
 
     // Micro steps fired by hand since recording was switched on.
     pub recording: Option<Vec<MicroOp>>,
@@ -122,6 +124,9 @@ impl Machine {
 
             past_end: false,
 
+            bus_cell: None,
+            ir_cell: None,
+
             recording: None,
 
             breakpoints: HashSet::new(),
@@ -147,6 +152,9 @@ impl Machine {
         self.mc = 0;
         self.last_op = None;
         self.past_end = false;
+
+        self.bus_cell = None;
+        self.ir_cell = None;
 
         self.input.clear();
         self.output.clear();
@@ -208,6 +216,8 @@ impl Machine {
             executing: self.executing,
             mc: self.mc,
             past_end: self.past_end,
+            bus_cell: self.bus_cell,
+            ir_cell: self.ir_cell,
             output: self.output.len(),
             recorded: false,
             changes: Vec::new(),
@@ -220,6 +230,7 @@ impl Machine {
         // A step that changed nothing, like Step while IN waits, is not worth a Back.
         let same = (undo.cpu, undo.halted, undo.waiting, undo.executing, undo.mc, undo.past_end)
             == (self.cpu, self.halted, self.waiting, self.executing, self.mc, self.past_end)
+            && (undo.bus_cell, undo.ir_cell) == (self.bus_cell, self.ir_cell)
             && undo.output == self.output.len();
 
         if same && undo.changes.is_empty() && !undo.recorded {
@@ -265,6 +276,8 @@ impl Machine {
         self.executing = undo.executing;
         self.mc = undo.mc;
         self.past_end = undo.past_end;
+        self.bus_cell = undo.bus_cell;
+        self.ir_cell = undo.ir_cell;
 
         true
     }
@@ -334,12 +347,14 @@ impl Machine {
         self.cpu.pc = self.address(self.cpu.pc as i32);
     }
 
+    // A word from anywhere but the memory, by a step or by hand: no cell holds it.
     pub(super) fn set_data_bus(&mut self, value: i32) {
         self.cpu.mbr = match self.instruction_set.format.data_encoding {
             DataEncoding::Unsigned => value.clamp(0, 0xffff),
             DataEncoding::TwosComplement => value.clamp(i16::MIN as i32, i16::MAX as i32),
             DataEncoding::Lmc => value.clamp(-999, 999),
         };
+        self.bus_cell = None;
     }
 
     // What the memory cell holds, unless the format fixes it.
@@ -350,7 +365,9 @@ impl Machine {
         }
     }
 
-    pub(super) fn memory_to_data_bus(&mut self, value: i32) {
+    // The cell's word on the data bus, and which cell it was.
+    pub(super) fn memory_to_data_bus(&mut self, address: u16) {
+        let value = self.read(address as usize);
         let value = match self.instruction_set.format.data_encoding {
             DataEncoding::Unsigned => value.clamp(0, 0xffff),
             DataEncoding::TwosComplement => (value as u16 as i16) as i32,
@@ -358,6 +375,12 @@ impl Machine {
         };
 
         self.set_data_bus(value);
+        self.bus_cell = Some(address);
+    }
+
+    pub(super) fn data_bus_to_ir(&mut self) {
+        self.cpu.ir = self.cpu.mbr as u16;
+        self.ir_cell = self.bus_cell;
     }
 
     pub(super) fn write_data_bus(&mut self) {
@@ -519,6 +542,7 @@ impl Machine {
 
     // The cell whose word the fetch puts in the instruction register: what the ram->db before
     // its db->ins reads, from the address bus that pc->ab, ab:=last or the machine left there.
+    // A read that has run gives the cell it read, wherever the address bus went after it.
     // Counted from where the fetch is now, so once this fetch's db->ins has run it is the cell
     // that loaded, and while an instruction runs it is the next fetch's. None when the fetch
     // halts first, past the last cell under Halt or on stop. A cell no step tells, as after
@@ -538,22 +562,14 @@ impl Machine {
             &fetch[..self.mc.min(fetch.len())]
         };
 
-        // The cell the data bus word came from after the first `end` done steps: the last
-        // ram->db's, while the address bus still holds where it read.
-        let read = |end: usize| {
-            let at = done[..end].iter().rposition(|op| TO_DB.contains(op))?;
-            let kept = !done[at + 1..].iter().any(|op| TO_AB.contains(op));
-
-            (done[at] == MicroOp::RamToDb && kept).then_some(mar)
-        };
-        let loaded = done
-            .iter()
-            .rposition(|op| *op == MicroOp::DbToIns)
-            .and_then(read);
+        // The cell the instruction register's word was read from, once this fetch's db->ins has
+        // run, and the one the data bus word was. Not the address bus: it may have moved since.
+        let cell = |cell: Option<u16>| cell.map(|cell| self.address(cell as i32));
+        let loaded = cell(self.ir_cell).filter(|_| done.contains(&MicroOp::DbToIns));
 
         let (mut next, mut past_end) = (Some(pc), !self.executing && self.past_end);
         let mut ab = (!self.executing).then_some(mar);
-        let mut bus = read(done.len());
+        let mut bus = cell(self.bus_cell).filter(|_| !self.executing);
 
         for op in &fetch[done.len()..] {
             match op {
@@ -2183,6 +2199,77 @@ mod tests {
 
             assert_eq!((machine.executing, machine.next_cell()), (true, after), "{fetch:?}");
         }
+    }
+
+    #[test]
+    fn a_read_names_its_cell_after_the_address_bus_moves_by_hand() {
+        use MicroOp::*;
+
+        // Set on the bar, by ab:=last, and by pc->ab from a PC set on 50.
+        let moves: [fn(&mut Machine); 3] = [
+            |machine| machine.cpu.mar = 50,
+            |machine| machine.manual(AbLast),
+            |machine| {
+                machine.edit_pc(50);
+                machine.manual(PcToAb);
+            },
+        ];
+
+        for (index, move_bus) in moves.into_iter().enumerate() {
+            let mut machine = machine_with(&[word(10, 0)]);
+            machine.memory.write(50, word(255, 0));
+            machine.memory.write(255, word(255, 0));
+            machine.set_acc(7);
+
+            // The fetch's pc->ab and ram->db read cell 0, then the address bus moves.
+            machine.micro_step();
+            machine.micro_step();
+            move_bus(&mut machine);
+
+            // db->ins takes the word read from cell 0, so cell 0 it is, before it and after.
+            for _ in 0..2 {
+                assert_eq!(machine.next_fetch(), Some(0), "{index} {}", machine.mc);
+                assert_eq!(machine.current_instruction(), "0A.00  OUT 00", "{index}");
+                assert_eq!(machine.upcoming_word(), word(10, 0), "{index}");
+
+                machine.micro_step();
+            }
+
+            machine.step();
+
+            assert_eq!((machine.halted, machine.output.as_str()), (false, "7\n"), "{index}");
+        }
+    }
+
+    #[test]
+    fn a_read_or_load_by_hand_names_its_cell_until_back_takes_it_back() {
+        use MicroOp::*;
+
+        // The fetch's pc->ab and ram->db read cell 0, then cell 50 is read by hand.
+        let mut machine = machine_with(&[word(10, 0)]);
+        machine.memory.write(50, word(255, 0));
+        machine.micro_step();
+        machine.micro_step();
+        machine.cpu.mar = 50;
+        machine.manual(RamToDb);
+
+        assert_eq!(machine.next_fetch(), Some(50));
+        assert!(machine.back());
+        assert_eq!(machine.next_fetch(), Some(0));
+
+        // The fetch's db->ins loads cell 0's word, then cell 50's is loaded by hand.
+        machine.micro_step();
+        machine.manual(RamToDb);
+        machine.manual(DbToIns);
+
+        assert_eq!(machine.next_fetch(), Some(50));
+        assert!(machine.back());
+        assert_eq!(machine.next_fetch(), Some(0));
+
+        // What runs is the cell 0 it named: OUT, not cell 50's HALT.
+        machine.step();
+
+        assert!(!machine.halted);
     }
 
     #[test]

@@ -18,12 +18,11 @@ pub fn execute(machine: &mut Machine, op: MicroOp) {
         MicroOp::RamToDb => {
             let address = machine.address(machine.cpu.mar as i32);
             machine.cpu.mar = address;
-            let value = machine.read(address as usize);
 
-            machine.memory_to_data_bus(value);
+            machine.memory_to_data_bus(address);
         }
 
-        MicroOp::DbToIns => machine.cpu.ir = mbr as u16,
+        MicroOp::DbToIns => machine.data_bus_to_ir(),
         MicroOp::InsToAb => machine.cpu.mar = machine.address(operand as i32),
         MicroOp::InsToDb => machine.set_data_bus(operand as i32),
         MicroOp::InsToPc => jump(machine, operand as i32),
