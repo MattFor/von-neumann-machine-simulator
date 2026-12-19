@@ -4,7 +4,7 @@
 
 A desktop simulator of a simple accumulator machine: memory, registers, a CPU and the data bus between them, with a console for input and output.
 
-<!-- TODO before the first release: put a screenshot of the simulator window here (memory, registers, CPU, data bus and console mid-run). -->
+![The simulator window in the advanced view, part way through the countdown example.](docs/images/countdown-mid-run.png)
 
 ## Usage
 
