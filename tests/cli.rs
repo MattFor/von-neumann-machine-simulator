@@ -592,6 +592,43 @@ fn the_trace_shows_the_cell_a_fetch_that_moves_the_pc_first_read() {
     );
 }
 
+// stdout, stderr and the exit code of a run of `memory` on its own `set`, from 0.
+fn run_own(name: &str, memory: &[i32], set: &str, args: &[&str]) -> (String, String, i32) {
+    let path = temp(name);
+    let program =
+        format!(r#"{{"name":"x","entry_point":0,"memory":{memory:?},"instruction_set":{set}}}"#);
+    fs::write(&path, program).unwrap();
+
+    let result = run(&[&[path.as_str()], args].concat());
+    fs::remove_file(&path).unwrap();
+
+    result
+}
+
+// The cell that reaches the instruction register is the one the last pc->ab before ram->db names.
+#[test]
+fn the_trace_shows_the_cell_the_read_before_db_ins_took() {
+    // LOAD 10, OUT and HALT at 02, 04 and 06; none of them moves the PC.
+    let mut memory = vec![0; 17];
+    memory[2..7].copy_from_slice(&[0x0110, 0, 0x0A00, 0, 0xFF00]);
+    memory[0x10] = 42;
+    let set = r#"{"name":"Two",
+        "fetch":["PcInc","PcToAb","PcInc","PcToAb","RamToDb","DbToIns","InsToMc"],
+        "definitions":[
+        {"code":1,"mnemonic":"LOAD","opcode":"Custom","micro":["InsToAb","RamToDb","DbToAcc","McZero"]},
+        {"code":10,"mnemonic":"OUT","opcode":"Custom","micro":["Output","McZero"]},
+        {"code":255,"mnemonic":"HALT","opcode":"Halt"}]}"#;
+
+    let (stdout, stderr, code) = run_own("two-pc-ab.json", &memory, set, &["--trace"]);
+
+    assert_eq!((stdout.as_str(), code), ("42\n", 0), "{stderr}");
+    assert_eq!(
+        stderr,
+        "02  01.10  LOAD 10  acc 42\n04  0A.00  OUT 00  acc 42\n06  FF.00  HALT 00  acc 42\n\
+         halted at 06\n"
+    );
+}
+
 #[test]
 fn the_trace_shows_an_instruction_before_its_error() {
     let path = temp("divide-by-zero-traced.asm");
