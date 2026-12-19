@@ -18,7 +18,7 @@ buttons to drive the machine by hand and the view switches. The arrow of the las
 step lights up. **Machine** next to it picks the machine to simulate.
 
 | Key      | Action                            |
-| -------- | --------------------------------- |
+|----------|-----------------------------------|
 | `F5`     | Run / pause                       |
 | `F10`    | Step                              |
 | `F9`     | Back: undo the last step          |
@@ -67,14 +67,14 @@ The keys work on the Machine tab.
 The **Machine** picker has seven presets. Each keeps its own program, so switching
 loses nothing.
 
-| Machine             | Words                                                       |
-| ------------------- | ----------------------------------------------------------- |
-| Standard            | Hex: a byte of code, a byte of operand. 256 cells           |
-| Johnny              | Decimal: two digits of code, three of operand. 1000 cells   |
-| Bonsai              | Johnny's words with its minimal set: INC, DEC, JMP, TST, HLT |
-| Little Man Computer | Three decimal digits, 100 mailboxes, values -999 to 999     |
-| MARIE               | 16-bit hex: one digit of code, three of operand. 4096 cells |
-| CARDIAC             | A sign and three decimal digits, 100 cells, a four-digit accumulator |
+| Machine             | Words                                                                        |
+|---------------------|------------------------------------------------------------------------------|
+| Standard            | Hex: a byte of code, a byte of operand. 256 cells                            |
+| Johnny              | Decimal: two digits of code, three of operand. 1000 cells                    |
+| Bonsai              | Johnny's words with its minimal set: INC, DEC, JMP, TST, HLT                 |
+| Little Man Computer | Three decimal digits, 100 mailboxes, values -999 to 999                      |
+| MARIE               | 16-bit hex: one digit of code, three of operand. 4096 cells                  |
+| CARDIAC             | A sign and three decimal digits, 100 cells, a four-digit accumulator         |
 | SAP-1               | A byte: one hex digit of code, one of address. 16 cells, an 8-bit A register |
 
 CARDIAC is Bell Labs' cardboard computer. Its cell 00 always holds `001`, the
@@ -108,24 +108,24 @@ between launches.
 
 The Standard machine's set:
 
-| Code | Name  | Effect                                      |
-| ---- | ----- | ------------------------------------------- |
-| 00   | NOP   | Nothing                                     |
-| 01   | LOAD  | `ACC = mem[operand]`                        |
-| 02   | STORE | `mem[operand] = ACC`                        |
-| 03   | ADD   | `ACC += mem[operand]`                       |
-| 04   | SUB   | `ACC -= mem[operand]`                       |
-| 05   | MUL   | `ACC *= operand`                            |
-| 06   | DIV   | `ACC /= operand`, halts on zero             |
-| 07   | JMP   | `PC = operand`                              |
-| 08   | JZ    | `PC = operand` if `ACC == 0`                |
-| 09   | IN    | `ACC = next input value`                    |
-| 0A   | OUT   | Print `ACC`                                 |
-| 0B   | INC   | `mem[operand] += 1`, through `ACC`          |
-| 0C   | DEC   | `mem[operand] -= 1`, through `ACC`          |
-| 0D   | NULL  | `mem[operand] = 0`, `ACC = 0`               |
+| Code | Name  | Effect                                                     |
+|------|-------|------------------------------------------------------------|
+| 00   | NOP   | Nothing                                                    |
+| 01   | LOAD  | `ACC = mem[operand]`                                       |
+| 02   | STORE | `mem[operand] = ACC`                                       |
+| 03   | ADD   | `ACC += mem[operand]`                                      |
+| 04   | SUB   | `ACC -= mem[operand]`                                      |
+| 05   | MUL   | `ACC *= operand`                                           |
+| 06   | DIV   | `ACC /= operand`, halts on zero                            |
+| 07   | JMP   | `PC = operand`                                             |
+| 08   | JZ    | `PC = operand` if `ACC == 0`                               |
+| 09   | IN    | `ACC = next input value`                                   |
+| 0A   | OUT   | Print `ACC`                                                |
+| 0B   | INC   | `mem[operand] += 1`, through `ACC`                         |
+| 0C   | DEC   | `mem[operand] -= 1`, through `ACC`                         |
+| 0D   | NULL  | `mem[operand] = 0`, `ACC = 0`                              |
 | 0E   | TST   | `ACC = mem[operand]`, skip the next instruction if it is 0 |
-| FF   | HALT  | Stop                                        |
+| FF   | HALT  | Stop                                                       |
 
 The accumulator is kept between 0 and 19999. An operand reaches 256 cells (1000 on
 Johnny); after the last one the program counter goes back to 0, on Johnny it stays on
