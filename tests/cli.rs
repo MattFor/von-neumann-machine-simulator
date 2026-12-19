@@ -199,8 +199,37 @@ fn a_json_file_is_checked_against_the_machine_it_runs_on() {
     let converted = convert(&["assets/countdown.json", &out, "--machine", "lmc"]);
 
     assert_eq!((ran.0.as_str(), ran.2), ("", 1));
-    assert!(ran.1.contains("an LMC program has at most 100 cells"), "{}", ran.1);
+    assert!(ran.1.contains("every word of the LMC set is between -999 and 999"), "{}", ran.1);
     assert_eq!(ran, converted);
+    assert!(fs::metadata(&out).is_err());
+}
+
+// Words past the last cell never run. An older save may hold them, so the file still runs, but
+// no new file is written with them.
+#[test]
+fn a_program_longer_than_the_machine_runs_but_does_not_convert() {
+    let (json, out) = (temp("long-sap1.json"), temp("long-sap1.asm"));
+    fs::write(
+        &json,
+        r#"{"name":"x","entry_point":0,"memory":[29,59,118,28,224,240,77,28,46,76,96,1,0,6,7,0,0,0,0,224,240]}"#,
+    )
+    .unwrap();
+
+    let ran = run(&[&json, "--machine", "sap1"]);
+    let converted = convert(&[&json, &out, "--machine", "sap1"]);
+    let rewritten = convert(&[&json, &json, "--machine", "sap1"]);
+    fs::remove_file(&json).unwrap();
+
+    assert_eq!((ran.0.as_str(), ran.2), ("42\n", 0));
+
+    for refused in [converted, rewritten] {
+        assert_eq!((refused.0.as_str(), refused.2), ("", 1));
+        assert!(
+            refused.1.contains("the program has 21 words, but the SAP-1 set has 16 cells"),
+            "{}",
+            refused.1
+        );
+    }
     assert!(fs::metadata(&out).is_err());
 }
 

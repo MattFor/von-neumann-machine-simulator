@@ -597,10 +597,10 @@ mod tests {
         let mut signed = InstructionSet::johnny();
         signed.format.data_encoding = crate::machine::DataEncoding::Lmc;
 
-        for (preset, set, path, from, cells) in [
-            (3, InstructionSet::lmc(), &json, 3, 100),
-            (1, signed.clone(), &ram, 1, 1000),
-            (1, signed, &ram, 0, 1000),
+        for (preset, set, path, from, name) in [
+            (3, InstructionSet::lmc(), &json, 3, "LMC"),
+            (1, signed.clone(), &ram, 1, "Johnny"),
+            (1, signed, &ram, 0, "Johnny"),
         ] {
             let mut state = AppState::new();
             state.switch(preset);
@@ -616,8 +616,7 @@ mod tests {
             assert_eq!(
                 state.status_message,
                 format!(
-                    "Could not load program: an LMC program has at most {cells} cells, each \
-                     between -999 and 999"
+                    "Could not load program: every word of the {name} set is between -999 and 999"
                 )
             );
         }

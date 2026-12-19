@@ -51,26 +51,54 @@ fn validate_program(program: &Program, set: &InstructionSet) -> anyhow::Result<(
         format.text(cells as i32 - 1, 1)
     );
 
-    if format.data_encoding == DataEncoding::Lmc {
-        anyhow::ensure!(
-            program.memory.len() <= cells
-                && program.memory.iter().all(|word| (-999..=999).contains(word)),
-            "an LMC program has at most {cells} cells, each between -999 and 999"
-        );
+    anyhow::ensure!(
+        program.memory.len() <= MEMORY_SIZE,
+        "a program is at most {MEMORY_SIZE} words"
+    );
 
-        return Ok(());
+    // LMC's words have always been refused past the last cell. Other files saved before saves
+    // were cut to the cells may hold such words; no address reaches them, so they still open.
+    if format.data_encoding == DataEncoding::Lmc {
+        fits(program, set)?;
     }
 
+    let (min, max) = match format.data_encoding {
+        DataEncoding::Lmc => (-999, 999),
+        DataEncoding::Unsigned | DataEncoding::TwosComplement => (0, 0xffff),
+    };
+
     anyhow::ensure!(
-        program.memory.len() <= MEMORY_SIZE
-            && program
-                .memory
-                .iter()
-                .all(|word| u16::try_from(*word).is_ok()),
-        "a program is at most {MEMORY_SIZE} words, each between 0 and 65535"
+        program.memory.iter().all(|word| (min..=max).contains(word)),
+        "every word of the {} set is between {min} and {max}",
+        set.name
     );
 
     Ok(())
+}
+
+// Trailing zeros are no words: a .ram file always has 1000 lines.
+fn fits(program: &Program, set: &InstructionSet) -> anyhow::Result<()> {
+    let cells = set.format.cells();
+    let words = program
+        .memory
+        .iter()
+        .rposition(|word| *word != 0)
+        .map_or(0, |index| index + 1);
+
+    anyhow::ensure!(
+        words <= cells,
+        "the program has {words} words, but the {} set has {cells} cells",
+        set.name
+    );
+
+    Ok(())
+}
+
+// A save also refuses words past the last cell, so no new file holds them.
+fn validate_saved(program: &Program, set: &InstructionSet) -> anyhow::Result<()> {
+    validate_program(program, set)?;
+
+    fits(program, set)
 }
 
 fn validate_ram_program(program: &Program, set: &InstructionSet) -> anyhow::Result<()> {
@@ -161,9 +189,10 @@ pub fn examples() -> Vec<Example> {
 }
 
 impl Program {
-    // What the machine reads, so a fixed cell holds its word.
+    // What the machine reads, so a fixed cell holds its word. Only its cells, as a load checks.
     pub fn from_machine(name: String, machine: &Machine) -> Self {
-        let data: Vec<i32> = (0..MEMORY_SIZE).map(|address| machine.read(address)).collect();
+        let cells = machine.instruction_set.format.cells().min(MEMORY_SIZE);
+        let data: Vec<i32> = (0..cells).map(|address| machine.read(address)).collect();
 
         let length = data
             .iter()
@@ -306,7 +335,7 @@ impl Program {
             } else {
                 own
             };
-            validate_program(self, set)?;
+            validate_saved(self, set)?;
             let text = disassemble(&self.memory, self.entry_point, set);
 
             // Words or cells the format cannot hold would not load back.
@@ -321,7 +350,7 @@ impl Program {
 
             text
         } else {
-            self.check()?;
+            validate_saved(self, own)?;
             serde_json::to_string_pretty(self)?
         };
 
@@ -488,6 +517,106 @@ mod tests {
     }
 
     #[test]
+    fn a_program_with_more_words_than_cells_still_opens_but_is_not_saved() {
+        // SAP-1 multiply with a second OUT and HLT past its 16 cells.
+        let mut memory = vec![29, 59, 118, 28, 224, 240, 77, 28, 46, 76, 96, 1, 0, 6, 7, 0];
+        memory.extend([0, 0, 0, 224, 240]);
+        let program = Program {
+            name: "x".to_string(),
+            entry_point: 0,
+            memory,
+            instruction_set: Some(InstructionSet::sap1()),
+        };
+        let [json, asm] = ["json", "asm"].map(|extension| temp_path(&format!("long.{extension}")));
+
+        // Saves before the cut to the cells could write such a file, so it opens and runs.
+        let loaded = load("long-sap1.json", &serde_json::to_string(&program).unwrap()).unwrap();
+        let mut machine = Machine::new();
+        loaded.apply(&mut machine);
+        machine.run_steps(10_000);
+
+        assert_eq!((machine.halted, machine.output.as_str()), (true, "42\n"));
+
+        // Saved from the machine, the words no address reaches are gone.
+        let kept = Program::from_machine("x".to_string(), &machine);
+
+        assert!(kept.memory.len() <= 16);
+
+        let saved = [&json, &asm].map(|path| program.save(path));
+        let written = [&json, &asm].map(|path| fs::remove_file(path).is_ok());
+
+        for error in saved.map(Result::unwrap_err) {
+            assert_eq!(
+                error.to_string(),
+                "the program has 21 words, but the SAP-1 set has 16 cells"
+            );
+        }
+        assert_eq!(written, [false, false]);
+
+        // Zeros past the last cell are no words, as in a .ram file's 1000 lines.
+        let padded = Program {
+            memory: [&program.memory[..16], &[0; 5]].concat(),
+            ..program
+        };
+
+        load("padded-sap1.json", &serde_json::to_string(&padded).unwrap()).unwrap();
+    }
+
+    // The same check as LMC, in the words of the set that is loaded.
+    #[test]
+    fn a_cardiac_program_is_refused_by_its_own_name() {
+        let set = serde_json::to_string(&InstructionSet::cardiac()).unwrap();
+        let file = |memory: &str| {
+            format!(r#"{{"name":"x","entry_point":1,"memory":{memory},"instruction_set":{set}}}"#)
+        };
+        let long = format!("[1,{}5]", "0,".repeat(99));
+
+        for (memory, message) in [
+            ("[1,1000]", "every word of the CARDIAC set is between -999 and 999"),
+            (long.as_str(), "the program has 101 words, but the CARDIAC set has 100 cells"),
+        ] {
+            let error = load("cardiac-words.json", &file(memory)).unwrap_err();
+
+            assert_eq!(error.to_string(), message);
+        }
+    }
+
+    // As the Format tab leaves it: the cells shrink under the program and the entry point.
+    #[test]
+    fn a_machine_with_fewer_cells_saves_only_those_and_loads_them_back() {
+        let mut standard = Machine::new();
+        standard.memory.load(&(1..=40).collect::<Vec<i32>>());
+        standard.entry_point = 30;
+        standard.instruction_set.format.cells = Some(16);
+        standard.fit_to_cells();
+
+        let mut johnny = Machine::new();
+        johnny.instruction_set = InstructionSet::johnny();
+        johnny.memory.load(&(1001..=1150).collect::<Vec<i32>>());
+        johnny.instruction_set.format.cells = Some(100);
+        johnny.fit_to_cells();
+
+        for (machine, extension, cells) in [
+            (&standard, "json", 16),
+            (&standard, "asm", 16),
+            (&johnny, "ram", 100),
+        ] {
+            let path = temp_path(&format!("fewer-cells.{extension}"));
+            let saved = Program::from_machine("x".to_string(), machine);
+            saved.save(&path).unwrap();
+            let loaded = Program::load(&path, &machine.instruction_set);
+            fs::remove_file(&path).unwrap();
+            let loaded = loaded.unwrap();
+
+            assert_eq!(saved.memory.len(), cells, "{extension}");
+            assert_eq!(loaded.memory[..cells], saved.memory, "{extension}");
+            assert_eq!(loaded.entry_point, saved.entry_point, "{extension}");
+        }
+
+        assert_eq!(standard.entry_point, 14);
+    }
+
+    #[test]
     fn a_ram_file_cannot_start_past_cell_0() {
         let path = temp_path("entry.ram");
         let program = Program {
@@ -604,7 +733,10 @@ mod tests {
         fs::remove_file(&path).unwrap();
 
         assert_eq!(save_error, load_error);
-        assert!(save_error.contains("an LMC program has at most 100 cells"));
+        assert!(
+            save_error.contains("every word of the LMC set is between -999 and 999"),
+            "{save_error}"
+        );
     }
 
     #[test]
