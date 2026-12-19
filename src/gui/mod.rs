@@ -1,3 +1,4 @@
+pub mod address_bus_view;
 pub mod console_view;
 pub mod control_unit_view;
 pub mod cpu_view;
@@ -113,7 +114,15 @@ mod tests {
 
     #[test]
     fn every_micro_step_of_the_loaded_set_has_one_button_and_the_others_none() {
-        let bus = [MicroOp::RamToDb, MicroOp::DbToRam, MicroOp::AccToDb, MicroOp::DbToAcc];
+        let bus = [
+            MicroOp::RamToDb,
+            MicroOp::DbToRam,
+            MicroOp::DbToIns,
+            MicroOp::AccToDb,
+            MicroOp::DbToAcc,
+            MicroOp::InsToAb,
+            MicroOp::PcToAb,
+        ];
         let all = [&cpu_view::BUTTONS[..], &control_unit_view::BUTTONS[..], &bus[..]].concat();
 
         for op in MicroOp::ALL {

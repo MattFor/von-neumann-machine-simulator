@@ -35,6 +35,7 @@ enum Change {
 struct Undo {
     cpu: Registers,
     previous: Registers,
+    last_op: Option<MicroOp>,
     halted: bool,
     waiting: bool,
     executing: bool,
@@ -63,9 +64,10 @@ pub struct Machine {
     pub halted: bool,
     pub waiting: bool,
 
-    // Control unit: fetching or executing, and the index of the next micro step.
+    // Control unit: fetching or executing, the index of the next micro step, and the last one run.
     pub executing: bool,
     pub mc: usize,
+    pub last_op: Option<MicroOp>,
 
     // Micro steps fired by hand since recording was switched on.
     pub recording: Option<Vec<MicroOp>>,
@@ -96,6 +98,7 @@ impl Machine {
 
             executing: false,
             mc: 0,
+            last_op: None,
 
             recording: None,
 
@@ -120,6 +123,7 @@ impl Machine {
 
         self.executing = false;
         self.mc = 0;
+        self.last_op = None;
 
         self.input.clear();
         self.output.clear();
@@ -174,6 +178,7 @@ impl Machine {
         Undo {
             cpu: self.cpu,
             previous: self.previous,
+            last_op: self.last_op,
             halted: self.halted,
             waiting: self.waiting,
             executing: self.executing,
@@ -227,6 +232,7 @@ impl Machine {
 
         self.cpu = undo.cpu;
         self.previous = undo.previous;
+        self.last_op = undo.last_op;
         self.halted = undo.halted;
         // With input sent since, IN no longer waits; Run would skip a machine that did.
         self.waiting = undo.waiting && self.input.is_empty();
@@ -370,6 +376,7 @@ impl Machine {
             .unwrap_or(MicroOp::McZero);
 
         self.waiting = false;
+        self.last_op = Some(op);
 
         execute(self, op);
 
@@ -393,6 +400,7 @@ impl Machine {
     pub fn manual(&mut self, op: MicroOp) {
         let mut undo = self.save();
         self.previous = self.cpu;
+        self.last_op = Some(op);
 
         execute(self, op);
 

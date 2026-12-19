@@ -102,7 +102,15 @@ mod tests {
         for _ in 0..2 {
             ctx.run_ui(egui::RawInput::default(), |ui| {
                 show(ui, &mut machine);
-                super::super::data_bus_view::show(ui, ui.max_rect(), &mut machine, None, None, true);
+                super::super::data_bus_view::show(
+                    ui,
+                    ui.max_rect(),
+                    &mut machine,
+                    None,
+                    None,
+                    None,
+                    true,
+                );
             })
             .textures_delta
             .clear();

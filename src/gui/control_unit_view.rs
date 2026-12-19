@@ -7,12 +7,9 @@ const MICRO_STEP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key:
 
 // Every micro step but the bus transfers and the CPU's; the ones only some machines use show
 // with their set.
-pub const BUTTONS: [MicroOp; 22] = [
-    MicroOp::PcToAb,
+pub const BUTTONS: [MicroOp; 19] = [
     MicroOp::PcToDb,
-    MicroOp::DbToIns,
     MicroOp::InsToMc,
-    MicroOp::InsToAb,
     MicroOp::InsToDb,
     MicroOp::DbToAb,
     MicroOp::InsToPc,
