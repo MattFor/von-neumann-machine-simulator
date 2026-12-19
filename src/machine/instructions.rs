@@ -601,7 +601,8 @@ impl InstructionSet {
 
                 micro.push(op);
 
-                if op == MicroOp::McZero {
+                // Johnny leaves the block at either, so what follows is not part of it.
+                if matches!(op, MicroOp::McZero | MicroOp::InsToMc) {
                     break;
                 }
             }
@@ -1537,6 +1538,24 @@ mod tests {
 
         assert_eq!(set.fetch, [PcToAb, RamToDb, DbToIns, PcInc, InsToMc]);
         assert_eq!(set.to_mc().unwrap(), text);
+    }
+
+    #[test]
+    fn a_full_block_that_ends_with_ins_mc_does_not_run_on_into_the_next() {
+        use MicroOp::*;
+
+        let full = [vec![AccInc; 9], vec![InsToMc]].concat();
+        let mut set = InstructionSet::johnny();
+        set.fetch = [vec![PcToAb, RamToDb, DbToIns], vec![AccInc; 6], vec![InsToMc]].concat();
+        set.definitions.push(custom(11, "FULL", full.clone()));
+        set.definitions.push(custom(12, "NEXT", vec![PcInc, McZero]));
+
+        let loaded = InstructionSet::from_mc(&set.name, &set.to_mc().unwrap()).unwrap();
+
+        assert_eq!(loaded.fetch, set.fetch);
+        assert_eq!(loaded.find(1).unwrap().steps(), set.find(1).unwrap().steps());
+        assert_eq!(loaded.find(11).unwrap().steps(), full);
+        assert_eq!(loaded.find(12).unwrap().steps(), [PcInc, McZero]);
     }
 
     #[test]
