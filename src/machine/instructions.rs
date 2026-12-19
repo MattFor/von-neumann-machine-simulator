@@ -839,6 +839,20 @@ impl InstructionSet {
             }
         }
 
+        // Johnny moves on to the next slot after every step but these two, stop included, and
+        // halts with an error on a slot that holds none.
+        for (start, name, steps) in &blocks {
+            let last = steps[steps.len() - 1];
+            let end = if *start == 0 { "ins->mc" } else { "mc:=0" };
+
+            anyhow::ensure!(
+                matches!(last, MicroOp::McZero | MicroOp::InsToMc),
+                "{name} ends with {}, after which Johnny runs on to the next micro step, finds \
+                 none and stops with an error: end it with {end}",
+                last.info().0
+            );
+        }
+
         Ok(text)
     }
 
@@ -1480,6 +1494,26 @@ mod tests {
                 with(&|set| set.fetch.clear()),
                 "the fetch needs at least one micro step",
             ),
+            (
+                with(&|set| set.definitions.push(custom(11, "MY", vec![Stop]))),
+                "MY at code 11 ends with stop, after which Johnny runs on to the next micro step, \
+                 finds none and stops with an error: end it with mc:=0",
+            ),
+            (
+                with(&|set| set.definitions.push(custom(11, "MY", vec![PcInc; 10]))),
+                "MY at code 11 ends with pc++, after which Johnny runs on to the next micro step, \
+                 finds none and stops with an error: end it with mc:=0",
+            ),
+            (
+                with(&|set| set.definitions.push(custom(19, "MY", vec![PcInc; 10]))),
+                "MY at code 19 ends with pc++, after which Johnny runs on to the next micro step, \
+                 finds none and stops with an error: end it with mc:=0",
+            ),
+            (
+                with(&|set| set.fetch = vec![PcToAb, RamToDb, DbToIns, PcInc]),
+                "the fetch ends with pc++, after which Johnny runs on to the next micro step, \
+                 finds none and stops with an error: end it with ins->mc",
+            ),
         ] {
             let path = crate::utilities::temp_path("refused.mc");
             fs::write(&path, "kept").unwrap();
@@ -1503,6 +1537,31 @@ mod tests {
 
         assert_eq!(set.fetch, [PcToAb, RamToDb, DbToIns, PcInc, InsToMc]);
         assert_eq!(set.to_mc().unwrap(), text);
+    }
+
+    #[test]
+    fn blocks_that_end_where_johnny_ends_them_are_saved() {
+        use MicroOp::*;
+
+        // Ten steps that fill a block, the last block too, a decode again, and a fetch that
+        // never decodes.
+        let ten = [vec![AccInc; 9], vec![McZero]].concat();
+        let mut set = InstructionSet::johnny();
+        set.definitions.push(custom(11, "TEN", ten.clone()));
+        set.definitions.push(custom(13, "AGAIN", vec![PcInc, PcToAb, RamToDb, DbToIns, InsToMc]));
+        set.definitions.push(custom(19, "LAST", ten));
+
+        let loaded = InstructionSet::from_mc(&set.name, &set.to_mc().unwrap()).unwrap();
+
+        for code in 0..20 {
+            let steps = |set: &InstructionSet| set.find(code).map(|found| found.steps().to_vec());
+
+            assert_eq!(steps(&loaded), steps(&set), "{code}");
+        }
+
+        set.fetch = vec![PcToAb, RamToDb, DbToIns, PcInc, McZero];
+
+        assert!(set.to_mc().is_ok());
     }
 
     #[test]

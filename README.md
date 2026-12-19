@@ -103,10 +103,12 @@ so any program in Johnny's words that starts at 0 is saved that way, Bonsai's to
 **Save Set** under a name ending in `.mc` writes Johnny microcode, laid out as Johnny
 saves it: ten micro step numbers for the fetch and for each code up to 19, then the
 names. The set must fit that file: Johnny's words, codes 00 to 19 with `NOP` at 00, no
-fixed operands and only the micro steps Johnny has. An instruction of more than ten
-steps runs on into the next code's block, as in Johnny, so that block must start with
-its rest. A set that does not fit is refused with the reason, and nothing is written.
-The other format settings, like the accumulator range, are not saved.
+fixed operands and only the micro steps Johnny has. Each block must end with `mc:=0`
+or `ins->mc`, as Johnny's own do: after any other step, `stop` too, Johnny runs on to
+the next one and stops with an error when there is none. An instruction of more than
+ten steps runs on into the next code's block, as in Johnny, so that block must start
+with its rest. A set that does not fit is refused with the reason, and nothing is
+written. The other format settings, like the accumulator range, are not saved.
 
 Once the set or its format matches none of the presets, the picker says **Custom**.
 Picking the machine again gives it its own set back and keeps the memory.

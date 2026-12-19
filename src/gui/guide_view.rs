@@ -152,7 +152,9 @@ const SECTIONS: [(&str, &str); 9] = [
          Johnny calls FETCH; left empty, that block means the usual fetch. Save Set under a \
          name ending in .mc writes a set in Johnny's format as microcode, fetch included, if \
          the file can hold it: codes 00 to 19 with NOP at 00, no fixed operands, only Johnny's \
-         micro steps. Otherwise it says why and writes nothing.",
+         micro steps, and every block ending with mc:=0 or ins->mc. Otherwise it says why and \
+         writes nothing. The ending matters because Johnny runs on past any other last step, \
+         stop too, and fails when the next slot holds none.",
     ),
 ];
 
