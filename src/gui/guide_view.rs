@@ -39,11 +39,12 @@ const SECTIONS: [(&str, &str); 9] = [
         "Change a cell through its instruction (Asm), its operand (Opnd) or the number it holds \
          (Val, negative numbers included). Asm shows the instruction the cell runs as, so a word \
          that is no instruction shows its code with a ?. The orange row is the next \
-         instruction and the view follows it: the cell the program counter points at, or a \
-         later one when the fetch moves the program counter first. The teal row is the cell \
-         the address bus points at, so the one that was last read or written.\n\n\
+         instruction and the view follows it: the cell the program counter points at, or the \
+         one the fetch reads when it moves the program counter first. The teal row is the \
+         cell the address bus points at, so the one that was last read or written.\n\n\
          Click an address to put a breakpoint on it. Run stops before the instruction there \
-         runs, press Run again to carry on.\n\n\
+         runs. Run started on a breakpoint runs that instruction first, so press Run again to \
+         carry on.\n\n\
          A program starts at address 0. To start it somewhere else, switch on Advanced, set \
          the program counter in the CPU card and press Set as entry point.",
     ),
@@ -82,8 +83,8 @@ const SECTIONS: [(&str, &str); 9] = [
         "In the Control Unit card type a name, press Record, press the micro step buttons in \
          the order the instruction should do them and press Stop recording. The new instruction \
          gets the next free code and can be picked in the memory like any other. Finish with \
-         pc++, or the program never moves on, and then mc:=0, which a .mc file needs at the end \
-         of every instruction.\n\n\
+         pc++, or the program never moves on, and then mc:=0, which ends it for a .mc file \
+         too.\n\n\
          The Instruction Set tab lists the steps of every instruction. There you can rename \
          instructions, change their codes and add aliases. Set Operation to Custom to edit the \
          steps: + adds one at the end, clicking a step removes it. The Fetch row above the list \

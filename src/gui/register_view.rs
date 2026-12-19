@@ -66,8 +66,8 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
 
     ui.label(format!("Next: {}", machine.current_instruction()))
         .on_hover_text(
-            "The instruction the next fetch reads: the one the program counter points at, or a \
-             later one when the fetch moves the program counter first",
+            "The instruction that runs next: the one the program counter points at, or the one \
+             the fetch reads when it moves the program counter first",
         );
 }
 
