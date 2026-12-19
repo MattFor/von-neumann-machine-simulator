@@ -52,9 +52,10 @@ The keys work on the Machine tab.
   the loaded set uses is also a button, so the machine can be driven by hand, and
   **Record** turns the buttons you press into a new instruction.
 - **Instruction Set**: rename instructions, change their codes or add your own
-  aliases, and save the set as JSON. An instruction set to `Custom` has its micro
-  steps edited right there. An instruction can have a fixed operand, like LMC's
-  `INP` (901) and `OUT` (902), and a mask, like MARIE's `Skipcond`.
+  aliases, and save the set as JSON or as Johnny's `.mc` microcode. An instruction
+  set to `Custom` has its micro steps edited right there. An instruction can have a
+  fixed operand, like LMC's `INP` (901) and `OUT` (902), and a mask, like MARIE's
+  `Skipcond`.
 - **Format**, on the Instruction Set tab: the radix, the digits of code and operand,
   how many codes and cells there are, the accumulator range, how negative numbers
   are stored, what an unknown code or the end of memory does, whether Run stops on an
@@ -97,6 +98,14 @@ set from a `.mc` file; from any other machine they switch to Johnny, and the mac
 left is kept as it was. Saving a program under a name ending in `.ram` writes a Johnny
 file. It holds only the words, no set or entry point, so any program in Johnny's words
 that starts at 0 is saved that way, Bonsai's too.
+
+**Save Set** under a name ending in `.mc` writes Johnny microcode, laid out as Johnny
+saves it: ten micro step numbers for the fetch and for each code up to 19, then the
+names. The set must fit that file: Johnny's words, codes 00 to 19 with `NOP` at 00, no
+fixed operands and only the micro steps Johnny has. An instruction of more than ten
+steps runs on into the next code's block, as in Johnny, so that block must start with
+its rest. A set that does not fit is refused with the reason, and nothing is written.
+The other format settings, like the accumulator range, are not saved.
 
 Once the set or its format matches none of the presets, the picker says **Custom**.
 Picking the machine again gives it its own set back and keeps the memory.

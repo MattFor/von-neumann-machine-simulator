@@ -438,13 +438,19 @@ impl AppState {
 
         let Some(path) = rfd::FileDialog::new()
             .add_filter("Instruction set", &["json"])
+            .add_filter("Johnny microcode", &["mc"])
             .set_file_name(format!("{name}.json"))
             .save_file()
         else {
             return;
         };
 
-        match self.machine.instruction_set.save(&path) {
+        self.save_set_at(&path);
+    }
+
+    // A name ending in .mc saves Johnny microcode, anything else JSON.
+    pub fn save_set_at(&mut self, path: &Path) {
+        match self.machine.instruction_set.save(path) {
             Ok(()) => {
                 self.status_message = format!("Saved to {}", path.display());
             }
@@ -643,6 +649,37 @@ mod tests {
         assert_eq!(
             state.status_message,
             "Could not load instruction set: instruction codes must be between 0 and 10"
+        );
+    }
+
+    #[test]
+    fn save_set_writes_microcode_for_mc_names_and_says_why_it_cannot() {
+        let mc = temp_path("gui-saved.mc");
+        let mut state = AppState::new();
+
+        state.save_set_at(&mc);
+
+        assert!(!mc.exists());
+        assert_eq!(
+            state.status_message,
+            "Could not save instruction set: a .mc file holds Johnny's words: radix 10, 2 code \
+             digits and 3 operand digits"
+        );
+
+        state.pick(1);
+        state.save_set_at(&mc);
+        let text = std::fs::read_to_string(&mc).unwrap();
+        state.open_set_at(&mc);
+        std::fs::remove_file(&mc).unwrap();
+
+        assert!(text.starts_with("8\r\n2\r\n3\r\n5\r\n0\r\n"));
+        assert!(text.ends_with(
+            "\r\nFETCH\r\nTAKE\r\nADD\r\nSUB\r\nSAVE\r\nJMP\r\nTST\r\nINC\r\nDEC\r\nNULL\r\nHLT"
+        ));
+        assert_eq!(state.preset, 1);
+        assert_eq!(
+            state.status_message,
+            format!("Loaded the {} instruction set", state.machine.instruction_set.name)
         );
     }
 

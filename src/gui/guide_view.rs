@@ -84,7 +84,8 @@ const SECTIONS: [(&str, &str); 9] = [
          The Instruction Set tab lists the steps of every instruction. There you can rename \
          instructions, change their codes and add aliases. Set Operation to Custom to edit the \
          steps: + adds one at the end, clicking a step removes it. Save Set writes the set to a \
-         file, and a saved program carries its set with it.\n\n\
+         file, as JSON or, under a name ending in .mc, as Johnny's microcode. A saved program \
+         carries its set with it.\n\n\
          Tick Operand to make the operand part of an instruction, like LMC's INP (901) and OUT \
          (902), which share code 9. Tick Mask as well and only the operand bits under the mask \
          have to match, like MARIE's three Skipconds. Two instructions that match the same \
@@ -145,7 +146,10 @@ const SECTIONS: [(&str, &str); 9] = [
          Open Program reads Johnny's .ram files and Open Set its .mc microcode files. They hold \
          no machine, so they open into the loaded one when it uses Johnny's format (Johnny, \
          Bonsai or your own) and switch to Johnny otherwise. Any program in Johnny's format \
-         that starts at 0 can be saved as .ram.",
+         that starts at 0 can be saved as .ram. Save Set under a name ending in .mc writes a \
+         set in Johnny's format as microcode, if the file can hold it: codes 00 to 19 with NOP \
+         at 00, no fixed operands, only Johnny's micro steps. Otherwise it says why and writes \
+         nothing.",
     ),
 ];
 
@@ -261,7 +265,7 @@ const FROM_JOHNNY: [(&str, &str); 12] = [
     ),
     (
         "New / Save / Load microcode",
-        "Johnny, Save Set, Open Set (reads .mc) on the Instruction Set tab",
+        "Johnny, Save Set (writes .mc), Open Set (reads .mc) on the Instruction Set tab",
     ),
     ("Bonsai mode", "Bonsai in the Machine picker"),
     ("=0? lamp", "\"= 0\" next to the accumulator"),
@@ -328,9 +332,8 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
             ui.heading("Coming from Johnny");
             ui.label(
                 "Everything Johnny does is here, some of it under another name. Breakpoints, \
-                 Back, the console with IN and OUT, MUL, DIV and JZ are extra. Two things are \
-                 missing: a set cannot be saved as a .mc file, and a changed fetch in a .mc \
-                 file is ignored.",
+                 Back, the console with IN and OUT, MUL, DIV and JZ are extra. One thing is \
+                 missing: a changed fetch in a .mc file is ignored.",
             );
 
             for (johnny, here) in FROM_JOHNNY {

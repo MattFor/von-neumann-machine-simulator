@@ -887,6 +887,29 @@ mod tests {
     }
 
     #[test]
+    fn the_johnny_set_saved_as_microcode_runs_a_program_like_the_preset() {
+        let path = crate::utilities::temp_path("johnny-saved.mc");
+        InstructionSet::johnny().save(&path).unwrap();
+        let microcode = InstructionSet::load(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+
+        let program = Program::from_ram("sum", include_str!("../../assets/sum.ram")).unwrap();
+        let run = |set: InstructionSet| {
+            let mut machine = Machine::new();
+            machine.instruction_set = set;
+            program.apply(&mut machine);
+            machine.run_steps(100);
+
+            let cpu = machine.cpu;
+
+            (machine.halted, cpu.acc, cpu.pc, cpu.ir, machine.memory.data().to_vec())
+        };
+
+        assert_ne!(microcode, InstructionSet::johnny());
+        assert_eq!(run(microcode), run(InstructionSet::johnny()));
+    }
+
+    #[test]
     fn johnny_microcode_file_becomes_an_instruction_set() {
         let mut lines = vec!["0".to_string(); 200];
 
