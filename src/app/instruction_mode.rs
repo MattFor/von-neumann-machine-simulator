@@ -17,7 +17,10 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
 
         if ui
             .button("Save Set")
-            .on_hover_text("Save this instruction set, micro steps included, to a file")
+            .on_hover_text(
+                "Save this instruction set, micro steps included, to a file: JSON, or a Johnny \
+                 .mc microcode file for a name ending in .mc",
+            )
             .clicked()
         {
             state.save_instruction_set();

@@ -151,6 +151,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_symbols_on_the_buttons_come_with_the_app() {
+        // Left to the system's fonts they are colour emoji on Windows and boxes where none has them.
+        let ctx = Context::default();
+        apply(&ctx);
+
+        // The toolbar and the theme buttons, then the breakpoint and the micro step list.
+        let buttons = "\u{1F4C2}\u{1F4BE}\u{25B6}\u{23F8}\u{23EE}\u{23ED}\u{27F2}\u{1F5D1}\
+                       \u{2600}\u{1F319}\u{1F4BB}";
+
+        for (font, symbols) in [
+            (egui::FontId::proportional(14.0), buttons),
+            (egui::FontId::monospace(14.0), "\u{25CF}\u{B7}"),
+        ] {
+            for symbol in symbols.chars() {
+                assert!(ctx.fonts_mut(|fonts| fonts.has_glyph(&font, symbol)), "{symbol:?}");
+            }
+        }
+    }
+
+    #[test]
     fn an_unticked_box_stands_out_in_both_themes() {
         let dark = visuals(Visuals::dark(), DARK);
         let sum = |c: Color32| c.r() as u32 + c.g() as u32 + c.b() as u32;

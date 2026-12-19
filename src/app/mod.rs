@@ -90,8 +90,13 @@ impl eframe::App for VnmApp {
 
 impl VnmApp {
     fn draw(&mut self, ui: &mut egui::Ui) {
+        self.draw_at(ui, Instant::now());
+    }
+
+    // A frame at `now`: tests pass their own clock, so a busy computer does not change what runs.
+    fn draw_at(&mut self, ui: &mut egui::Ui, now: Instant) {
         // Before drawing, so the frame shows the instructions it ran.
-        self.state.tick(Instant::now());
+        self.state.tick(now);
 
         let layout = self.state.layout();
 
@@ -187,7 +192,16 @@ impl VnmApp {
                     ui.separator();
                 }
 
-                ui.label(format!("Set: {}", self.state.machine.instruction_set.name));
+                let set = &self.state.machine.instruction_set;
+
+                // A set that fails its check still runs as far as it can: say why it may not.
+                match set.check() {
+                    Ok(()) => ui.label(format!("Set: {}", set.name)),
+                    Err(error) => ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        format!("Set: {}, {error}", set.name),
+                    ),
+                };
 
                 if let Some(name) = &self.state.program_name {
                     ui.separator();
@@ -236,9 +250,11 @@ mod tests {
     use std::time::Duration;
 
     // The repaint each frame asks for, over a few frames of no input a second apart, so that
-    // egui's own animations end.
+    // egui's own animations end. The run's clock moves on one 60 Hz frame a frame, however long
+    // drawing takes.
     fn repaints(app: &mut VnmApp, frames: usize, size: egui::Vec2) -> Vec<Duration> {
         let ctx = egui::Context::default();
+        let start = app.state.last_tick;
 
         (0..frames)
             .map(|frame| {
@@ -247,12 +263,39 @@ mod tests {
                     time: Some(frame as f64),
                     ..Default::default()
                 };
-                let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+                let now = start + FRAME * frame as u32;
+                let mut output = ctx.run_ui(input, |ui| app.draw_at(ui, now));
                 output.textures_delta.clear();
 
                 output.viewport_output[&egui::ViewportId::ROOT].repaint_delay
             })
             .collect()
+    }
+
+    // An emptied fetch makes Step do nothing, which the Machine tab would otherwise not explain.
+    #[test]
+    fn a_set_that_fails_its_check_says_why_in_the_status_bar() {
+        let mut app = VnmApp {
+            state: AppState::new(),
+        };
+        let ctx = egui::Context::default();
+        let why = "the fetch needs at least one micro step";
+
+        for (emptied, said) in [(false, false), (true, true)] {
+            if emptied {
+                app.state.machine.instruction_set.fetch.clear();
+            }
+
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.draw(ui));
+            output.textures_delta.clear();
+
+            let says = output.shapes.iter().any(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => text.galley.text().contains(why),
+                _ => false,
+            });
+
+            assert_eq!(says, said, "{emptied}");
+        }
     }
 
     // The smallest window, with every view and the console: the memory keeps three whole rows and

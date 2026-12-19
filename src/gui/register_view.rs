@@ -5,14 +5,22 @@ use crate::machine::Machine;
 pub fn show(ui: &mut Ui, machine: &Machine) {
     ui.heading("Registers");
 
+    // Decimal is always there; a machine in another radix gets a column for it too.
+    let format = machine.instruction_set.format;
+    let radix = format.radix != 10;
+
+    // In a card too narrow for three roomy columns they close up, or the last would be cut.
+    let column = ui.spacing().interact_size.x;
+    let columns = if radix { 3.0 } else { 2.0 };
+    let roomy = columns * column + (columns - 1.0) * ui.spacing().item_spacing.x;
+    let column = if ui.available_width() < roomy { 0.0 } else { column };
+
     egui::Grid::new("register_grid")
         .striped(true)
+        .min_col_width(column)
         .show(ui, |ui| {
             ui.label("Reg");
             ui.label("Dec");
-            // Decimal is always there; a machine in another radix gets a column for it too.
-            let format = machine.instruction_set.format;
-            let radix = format.radix != 10;
 
             if radix {
                 ui.label(if format.radix == 16 {
@@ -57,7 +65,10 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
     ));
 
     ui.label(format!("Next: {}", machine.current_instruction()))
-        .on_hover_text("The instruction the program counter points at");
+        .on_hover_text(
+            "The instruction that runs next: the one the program counter points at, or the one \
+             the fetch reads when it moves the program counter first",
+        );
 }
 
 // Name, description, value, value before the last step, the word shown in the radix, its digits.

@@ -109,12 +109,17 @@ pub fn show(
         )
         .on_hover_text(format!(
             "The address on the address bus (MAR), {mar} in decimal; drag or double-click to set \
-             it by hand (ram->db and db->ram work on that cell)"
+             it by hand, in the machine's radix or hex after 0x (ram->db and db->ram work on \
+             that cell)"
         ))
         .changed()
     {
         machine.cpu.mar = mar as u16;
-        memory_view::scroll_to(ui, mar as usize);
+
+        // A hidden Memory card would keep the target and jump to it when shown again.
+        if memory.is_some() {
+            memory_view::scroll_to(ui, mar as usize);
+        }
     }
 
     for (op, cell) in transfers(rect, memory, control_unit, pc) {

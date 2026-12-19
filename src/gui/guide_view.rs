@@ -2,7 +2,7 @@ use egui::Ui;
 
 use super::listing;
 use crate::app::gui_state::{PRESETS, preset_of};
-use crate::machine::{DataEncoding, FETCH, Machine, MicroOp, PcOverflow, UnknownCode};
+use crate::machine::{DataEncoding, Machine, MicroOp, PcOverflow, UnknownCode};
 
 // The quick start, then "The machine", which describes the loaded one, then the rest.
 const SECTIONS: [(&str, &str); 9] = [
@@ -38,11 +38,13 @@ const SECTIONS: [(&str, &str); 9] = [
         "Memory",
         "Change a cell through its instruction (Asm), its operand (Opnd) or the number it holds \
          (Val, negative numbers included). Asm shows the instruction the cell runs as, so a word \
-         that is no instruction shows its code with a ?. The orange row is the program counter \
-         and the view follows it. The teal row is the cell the address bus points at, so the \
-         one that was last read or written.\n\n\
-         Click an address to put a breakpoint on it. Run stops when it gets there, press Run \
-         again to carry on.\n\n\
+         that is no instruction shows its code with a ?. The orange row is the next \
+         instruction and the view follows it: the cell the program counter points at, or the \
+         one the fetch reads when it moves the program counter first. The teal row is the \
+         cell the address bus points at, so the one that was last read or written.\n\n\
+         Click an address to put a breakpoint on it. Run stops before the instruction there \
+         runs. Run started on a breakpoint runs that instruction first, so press Run again to \
+         carry on.\n\n\
          A program starts at address 0. To start it somewhere else, switch on Advanced, set \
          the program counter in the CPU card and press Set as entry point.",
     ),
@@ -55,10 +57,11 @@ const SECTIONS: [(&str, &str); 9] = [
     (
         "Micro steps",
         "An instruction is not one action. The control unit carries it out as a list of micro \
-         steps, each of which moves one value. First come the fetch steps, the same every time: \
-         they read the cell the program counter points at into the instruction register. \
-         ins->mc then hands over to the steps of that instruction, and mc:=0 ends it. Most \
-         instructions do pc++ just before that, the jumps set the program counter themselves.\n\n\
+         steps, each of which moves one value. First come the fetch steps, the same for every \
+         instruction: they read the cell the program counter points at into the instruction \
+         register. ins->mc then hands over to the steps of that instruction, and mc:=0 ends it. \
+         Most instructions do pc++ just before that, the jumps set the program counter \
+         themselves. The fetch belongs to the instruction set, so a set can change it.\n\n\
          Switch on Advanced to watch this in the Control Unit card. The next step is marked \
          with >. Micro Step (F11) carries out only that one, Step finishes the instruction.",
     ),
@@ -80,11 +83,14 @@ const SECTIONS: [(&str, &str); 9] = [
         "In the Control Unit card type a name, press Record, press the micro step buttons in \
          the order the instruction should do them and press Stop recording. The new instruction \
          gets the next free code and can be picked in the memory like any other. Finish with \
-         pc++, or the program never moves on.\n\n\
+         pc++, or the program never moves on, and then mc:=0, which ends it for a .mc file \
+         too.\n\n\
          The Instruction Set tab lists the steps of every instruction. There you can rename \
          instructions, change their codes and add aliases. Set Operation to Custom to edit the \
-         steps: + adds one at the end, clicking a step removes it. Save Set writes the set to a \
-         file, and a saved program carries its set with it.\n\n\
+         steps: + adds one at the end, clicking a step removes it. The Fetch row above the list \
+         edits the fetch the same way. It needs at least one step, and without ins->mc no \
+         instruction ever runs. Save Set writes the set to a file, as JSON or, under a name \
+         ending in .mc, as Johnny's microcode. A saved program carries its set with it.\n\n\
          Tick Operand to make the operand part of an instruction, like LMC's INP (901) and OUT \
          (902), which share code 9. Tick Mask as well and only the operand bits under the mask \
          have to match, like MARIE's three Skipconds. Two instructions that match the same \
@@ -145,7 +151,13 @@ const SECTIONS: [(&str, &str); 9] = [
          Open Program reads Johnny's .ram files and Open Set its .mc microcode files. They hold \
          no machine, so they open into the loaded one when it uses Johnny's format (Johnny, \
          Bonsai or your own) and switch to Johnny otherwise. Any program in Johnny's format \
-         that starts at 0 can be saved as .ram.",
+         that starts at 0 can be saved as .ram. A .mc file brings its own fetch, in the block \
+         Johnny calls FETCH; left empty, that block means the usual fetch. Save Set under a \
+         name ending in .mc writes a set in Johnny's format as microcode, fetch included, if \
+         the file can hold it: codes 00 to 19 with NOP at 00, no fixed operands, only Johnny's \
+         micro steps, and every block ending with mc:=0 or ins->mc. Otherwise it says why and \
+         writes nothing. The ending matters because Johnny runs on past any other last step, \
+         stop too, and fails when the next slot holds none.",
     ),
 ];
 
@@ -223,7 +235,8 @@ fn machine_text(machine: &Machine) -> String {
          PC is the program counter, the address of the next instruction. After the last cell \
          {after_last}.{stays}\n\
          IR is the instruction register, the instruction being carried out.\n\
-         MAR is the address bus, it picks a memory cell.\n\
+         MAR is the address bus, it picks a memory cell. It is the teal bar above the cards \
+         in the advanced view.\n\
          MBR is the data bus, it carries a value between the memory and the CPU. It is the \
          blue bar under the cards.",
         preset_of(set).map_or("Custom", |preset| PRESETS[preset].0),
@@ -236,7 +249,7 @@ fn machine_text(machine: &Machine) -> String {
     )
 }
 
-const FROM_JOHNNY: [(&str, &str); 12] = [
+const FROM_JOHNNY: [(&str, &str); 13] = [
     (
         "New / Save / Load RAM",
         "Clear, Save Program, Open Program (reads and writes .ram)",
@@ -260,8 +273,9 @@ const FROM_JOHNNY: [(&str, &str); 12] = [
     ),
     (
         "New / Save / Load microcode",
-        "Johnny, Save Set, Open Set (reads .mc) on the Instruction Set tab",
+        "Johnny, Save Set (writes .mc), Open Set (reads .mc) on the Instruction Set tab",
     ),
+    ("FETCH in the microcode", "The Fetch row on the Instruction Set tab"),
     ("Bonsai mode", "Bonsai in the Machine picker"),
     ("=0? lamp", "\"= 0\" next to the accumulator"),
 ];
@@ -306,7 +320,7 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
             ));
             ui.label(format!(
                 "Every instruction starts with the fetch: {}",
-                listing(&FETCH)
+                listing(&machine.instruction_set.fetch)
             ));
 
             for definition in &machine.instruction_set.definitions {
@@ -327,9 +341,7 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
             ui.heading("Coming from Johnny");
             ui.label(
                 "Everything Johnny does is here, some of it under another name. Breakpoints, \
-                 Back, the console with IN and OUT, MUL, DIV and JZ are extra. Two things are \
-                 missing: a set cannot be saved as a .mc file, and a changed fetch in a .mc \
-                 file is ignored.",
+                 Back, the console with IN and OUT, MUL, DIV and JZ are extra.",
             );
 
             for (johnny, here) in FROM_JOHNNY {
