@@ -90,8 +90,13 @@ impl eframe::App for VnmApp {
 
 impl VnmApp {
     fn draw(&mut self, ui: &mut egui::Ui) {
+        self.draw_at(ui, Instant::now());
+    }
+
+    // A frame at `now`: tests pass their own clock, so a busy computer does not change what runs.
+    fn draw_at(&mut self, ui: &mut egui::Ui, now: Instant) {
         // Before drawing, so the frame shows the instructions it ran.
-        self.state.tick(Instant::now());
+        self.state.tick(now);
 
         let layout = self.state.layout();
 
@@ -236,9 +241,11 @@ mod tests {
     use std::time::Duration;
 
     // The repaint each frame asks for, over a few frames of no input a second apart, so that
-    // egui's own animations end.
+    // egui's own animations end. The run's clock moves on one 60 Hz frame a frame, however long
+    // drawing takes.
     fn repaints(app: &mut VnmApp, frames: usize, size: egui::Vec2) -> Vec<Duration> {
         let ctx = egui::Context::default();
+        let start = app.state.last_tick;
 
         (0..frames)
             .map(|frame| {
@@ -247,7 +254,8 @@ mod tests {
                     time: Some(frame as f64),
                     ..Default::default()
                 };
-                let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+                let now = start + FRAME * frame as u32;
+                let mut output = ctx.run_ui(input, |ui| app.draw_at(ui, now));
                 output.textures_delta.clear();
 
                 output.viewport_output[&egui::ViewportId::ROOT].repaint_delay
