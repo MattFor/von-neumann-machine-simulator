@@ -71,12 +71,18 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
 
     // Sticking to the bottom lands a frame late, so grown output gets one more frame, idle or not.
     let length = egui::Id::unique("console_length");
-    let grew = ui.data_mut(|data| {
+    let before = ui.data_mut(|data| {
         std::mem::replace(data.get_temp_mut_or(length, 0), machine.output.len())
-    }) != machine.output.len();
+    });
 
-    if grew {
+    if before != machine.output.len() {
         ui.ctx().request_repaint();
+    }
+
+    // Output cut at its limit is shorter than the text the scroll offset was set for, so this
+    // pass would show past its end, a blank console: egui lays it out again from the new end.
+    if machine.output.len() < before {
+        ui.ctx().request_discard("the console output was cut");
     }
 
     egui::ScrollArea::vertical()
@@ -132,5 +138,52 @@ mod tests {
 
         assert_eq!(delays[0], std::time::Duration::ZERO);
         assert_eq!(delays[3], std::time::Duration::MAX);
+    }
+
+    // Past its limit the output loses its older half; the frame that shows the shorter text
+    // scrolled as far as the longer one was, past its end, and the console went blank.
+    #[test]
+    fn the_console_shows_its_last_line_in_the_frame_the_output_is_cut() {
+        fn shows(shapes: &[egui::epaint::ClippedShape], line: &str) -> bool {
+            fn text(shape: &egui::Shape, line: &str) -> bool {
+                match shape {
+                    egui::Shape::Text(text) => text.galley.text().contains(line),
+                    egui::Shape::Vec(shapes) => shapes.iter().any(|shape| text(shape, line)),
+                    _ => false,
+                }
+            }
+
+            shapes.iter().any(|clipped| text(&clipped.shape, line))
+        }
+
+        let ctx = egui::Context::default();
+        let mut machine = Machine::new();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 300.0));
+        let frame = |machine: &mut Machine| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(ctx.input(|input| input.time) + 1.0),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| show(ui, machine));
+            output.textures_delta.clear();
+
+            output.shapes
+        };
+
+        // Just short of the limit, scrolled to its end.
+        for _ in 0..2730 {
+            machine.print("12345\n");
+        }
+
+        for _ in 0..3 {
+            frame(&mut machine);
+        }
+
+        let before = machine.output.len();
+        machine.print("12345\n12345\n67890\n");
+
+        assert!(machine.output.len() < before, "the output was not cut");
+        assert!(shows(&frame(&mut machine), "67890"));
     }
 }
