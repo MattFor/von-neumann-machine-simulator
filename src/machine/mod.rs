@@ -40,6 +40,7 @@ struct Undo {
     waiting: bool,
     executing: bool,
     mc: usize,
+    past_end: bool,
     output: usize,
     recorded: bool,
     changes: Vec<Change>,
@@ -68,6 +69,9 @@ pub struct Machine {
     pub executing: bool,
     pub mc: usize,
     pub last_op: Option<MicroOp>,
+
+    // The PC ran past the last cell in this instruction; Halt halts at its end unless it jumps.
+    past_end: bool,
 
     // Micro steps fired by hand since recording was switched on.
     pub recording: Option<Vec<MicroOp>>,
@@ -100,6 +104,8 @@ impl Machine {
             mc: 0,
             last_op: None,
 
+            past_end: false,
+
             recording: None,
 
             breakpoints: HashSet::new(),
@@ -124,6 +130,7 @@ impl Machine {
         self.executing = false;
         self.mc = 0;
         self.last_op = None;
+        self.past_end = false;
 
         self.input.clear();
         self.output.clear();
@@ -155,6 +162,7 @@ impl Machine {
     // Registers set by hand, like a cell: the steps before can't be undone.
     pub fn edit_pc(&mut self, pc: u16) {
         self.cpu.pc = pc;
+        self.past_end = false;
         self.history.clear();
     }
 
@@ -183,6 +191,7 @@ impl Machine {
             waiting: self.waiting,
             executing: self.executing,
             mc: self.mc,
+            past_end: self.past_end,
             output: self.output.len(),
             recorded: false,
             changes: Vec::new(),
@@ -193,8 +202,9 @@ impl Machine {
         undo.changes = std::mem::take(&mut self.changes);
 
         // A step that changed nothing, like Step while IN waits, is not worth a Back.
-        let same = (undo.cpu, undo.halted, undo.waiting, undo.executing, undo.mc, undo.output)
-            == (self.cpu, self.halted, self.waiting, self.executing, self.mc, self.output.len());
+        let same = (undo.cpu, undo.halted, undo.waiting, undo.executing, undo.mc, undo.past_end)
+            == (self.cpu, self.halted, self.waiting, self.executing, self.mc, self.past_end)
+            && undo.output == self.output.len();
 
         if same && undo.changes.is_empty() && !undo.recorded {
             return;
@@ -238,6 +248,7 @@ impl Machine {
         self.waiting = undo.waiting && self.input.is_empty();
         self.executing = undo.executing;
         self.mc = undo.mc;
+        self.past_end = undo.past_end;
 
         true
     }
@@ -966,6 +977,201 @@ mod tests {
             machine.step();
 
             assert_eq!((machine.cpu.pc, machine.halted), (pc, halted), "{overflow:?}");
+        }
+    }
+
+    // A machine with `cell` in its last cell, the PC on it, and Halt past the end.
+    fn last_cell(set: InstructionSet, cell: i32) -> Machine {
+        let mut machine = Machine::new();
+        machine.instruction_set = set;
+        machine.instruction_set.format.pc_overflow = PcOverflow::Halt;
+        let last = machine.instruction_set.format.cells() - 1;
+        machine.memory.write(last, cell);
+        machine.cpu.pc = last as u16;
+        machine
+    }
+
+    #[test]
+    fn a_jump_taken_in_the_last_cell_jumps_where_the_format_halts_past_it() {
+        let standard = InstructionSet::default();
+        let (lmc, sap1) = (InstructionSet::lmc(), InstructionSet::sap1());
+        let none = (false, false);
+
+        // The word in the last cell, the accumulator, carry and zero, then the PC and halted.
+        for (set, cell, acc, flags, expected) in [
+            (&standard, word(8, 0x10), 0, none, (0x10, false)),
+            (&standard, word(8, 0x10), 1, none, (255, true)),
+            (&standard, word(7, 0x10), 1, none, (0x10, false)),
+            (&standard, word(0, 0), 0, none, (255, true)),
+            (&lmc, 710, 0, none, (10, false)),
+            (&lmc, 710, 1, none, (99, true)),
+            (&lmc, 810, 0, none, (10, false)),
+            (&lmc, 810, -1, none, (99, true)),
+            (&lmc, 902, 5, none, (99, true)),
+            (&sap1, 0x7a, 0, (true, false), (10, false)),
+            (&sap1, 0x7a, 0, (false, true), (15, true)),
+            (&sap1, 0x8a, 0, (false, true), (10, false)),
+            (&sap1, 0x8a, 0, (true, false), (15, true)),
+        ] {
+            let mut machine = last_cell(set.clone(), cell);
+            machine.set_acc(acc);
+            (machine.cpu.carry, machine.cpu.zero) = flags;
+
+            machine.step();
+
+            assert_eq!((machine.cpu.pc, machine.halted), expected, "{} {cell}", set.name);
+        }
+
+        // A micro program without mc:=0 ends when it runs out.
+        let mut machine = last_cell(standard.clone(), word(77, 0));
+        machine.instruction_set.definitions.push(Definition {
+            code: 77,
+            opcode: Opcode::Custom,
+            micro: vec![MicroOp::PcInc],
+            ..Default::default()
+        });
+
+        machine.step();
+
+        assert_eq!((machine.cpu.pc, machine.halted), (255, true));
+
+        // The other ends of memory are as they were.
+        for (overflow, expected) in [
+            (PcOverflow::Wrap, (0, false)),
+            (PcOverflow::Stay, (255, false)),
+        ] {
+            let mut machine = last_cell(standard.clone(), word(8, 0x10));
+            machine.instruction_set.format.pc_overflow = overflow;
+            machine.set_acc(1);
+
+            machine.step();
+
+            assert_eq!((machine.cpu.pc, machine.halted), expected, "{overflow:?}");
+        }
+    }
+
+    #[test]
+    fn run_halts_on_the_last_cell_after_an_instruction_that_moves_past_it() {
+        let mut machine = last_cell(InstructionSet::default(), word(10, 0));
+
+        let stop = machine.run(10, |_, _, _| {});
+
+        assert!(matches!(stop, Stop::Halted) && machine.halted);
+        assert_eq!((machine.cpu.pc, machine.output.as_str()), (255, "0\n"));
+    }
+
+    #[test]
+    fn micro_steps_by_hand_halt_past_the_last_cell_only_where_the_instruction_ends() {
+        for (acc, expected) in [(0, (0x10, false)), (1, (255, true))] {
+            let mut machine = last_cell(InstructionSet::default(), word(8, 0x10));
+            machine.set_acc(acc);
+
+            for op in FETCH {
+                machine.manual(op);
+            }
+
+            machine.manual(MicroOp::PcInc);
+
+            assert_eq!((machine.cpu.pc, machine.halted), (255, false));
+
+            machine.manual(MicroOp::InsToPcIfZero);
+            machine.manual(MicroOp::McZero);
+
+            assert_eq!((machine.cpu.pc, machine.halted), expected, "AC {acc}");
+        }
+
+        // Micro Step: the fetch, pc++, then mc:=0.
+        let mut machine = last_cell(InstructionSet::default(), word(0, 0));
+
+        for _ in 0..=FETCH.len() {
+            machine.micro_step();
+
+            assert!(!machine.halted);
+        }
+
+        machine.micro_step();
+
+        assert_eq!((machine.cpu.pc, machine.halted), (255, true));
+    }
+
+    #[test]
+    fn back_takes_the_pc_back_from_past_the_last_cell() {
+        let mut machine = last_cell(InstructionSet::default(), word(0, 0));
+
+        machine.step();
+        machine.back();
+
+        assert_eq!((machine.cpu.pc, machine.halted), (255, false));
+
+        machine.step();
+
+        assert_eq!((machine.cpu.pc, machine.halted), (255, true));
+
+        // Back over pc++, then the end of the instruction: it did not run past the cell.
+        let mut machine = last_cell(InstructionSet::default(), word(0, 0));
+
+        for _ in 0..=FETCH.len() {
+            machine.micro_step();
+        }
+
+        machine.back();
+        machine.manual(MicroOp::McZero);
+
+        assert!(!machine.halted);
+
+        // A pc++ by hand changes nothing else, and Back still takes it back.
+        let mut machine = last_cell(InstructionSet::default(), word(0, 0));
+        machine.manual(MicroOp::PcInc);
+
+        assert!(machine.back());
+
+        machine.manual(MicroOp::McZero);
+
+        assert!(!machine.halted);
+
+        // Back over a jump that was taken, then not taken: it ran past the cell after all.
+        let mut machine = last_cell(InstructionSet::default(), word(8, 0x10));
+
+        for _ in 0..FETCH.len() + 2 {
+            machine.micro_step();
+        }
+
+        assert_eq!(machine.cpu.pc, 0x10);
+
+        machine.back();
+        machine.edit_acc(1);
+        machine.step();
+
+        assert_eq!((machine.cpu.pc, machine.halted), (255, true));
+    }
+
+    #[test]
+    fn reset_a_load_and_a_pc_edit_forget_the_pc_ran_past_the_last_cell() {
+        let forgets: [fn(&mut Machine); 3] = [
+            Machine::reset,
+            |machine| machine.edit_pc(0),
+            |machine| {
+                Program {
+                    name: "x".to_string(),
+                    entry_point: 0,
+                    memory: vec![0],
+                    instruction_set: None,
+                }
+                .apply(machine)
+            },
+        ];
+
+        for (index, forget) in forgets.into_iter().enumerate() {
+            let mut machine = last_cell(InstructionSet::default(), word(0, 0));
+
+            for _ in 0..=FETCH.len() {
+                machine.micro_step();
+            }
+
+            forget(&mut machine);
+            machine.manual(MicroOp::McZero);
+
+            assert!(!machine.halted, "{index}");
         }
     }
 

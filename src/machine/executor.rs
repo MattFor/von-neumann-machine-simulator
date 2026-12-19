@@ -17,30 +17,30 @@ pub fn execute(machine: &mut Machine, op: MicroOp) {
         MicroOp::DbToIns => machine.cpu.ir = mbr as u16,
         MicroOp::InsToAb => machine.cpu.mar = machine.address(operand as i32),
         MicroOp::InsToDb => machine.set_data_bus(operand as i32),
-        MicroOp::InsToPc => machine.cpu.pc = machine.address(operand as i32),
+        MicroOp::InsToPc => jump(machine, operand as i32),
         MicroOp::InsToPcIfZero => {
             if acc == 0 {
-                machine.cpu.pc = machine.address(operand as i32);
+                jump(machine, operand as i32);
             }
         }
         MicroOp::InsToPcIfNonNegative => {
             if acc >= 0 {
-                machine.cpu.pc = machine.address(operand as i32);
+                jump(machine, operand as i32);
             }
         }
         MicroOp::InsToPcIfNegative => {
             if acc < 0 {
-                machine.cpu.pc = machine.address(operand as i32);
+                jump(machine, operand as i32);
             }
         }
         MicroOp::InsToPcIfCarry => {
             if machine.cpu.carry {
-                machine.cpu.pc = machine.address(operand as i32);
+                jump(machine, operand as i32);
             }
         }
         MicroOp::InsToPcIfZeroFlag => {
             if machine.cpu.zero {
-                machine.cpu.pc = machine.address(operand as i32);
+                jump(machine, operand as i32);
             }
         }
 
@@ -52,6 +52,13 @@ pub fn execute(machine: &mut Machine, op: MicroOp) {
         MicroOp::McZero => {
             machine.executing = false;
             machine.mc = 0;
+
+            // Run past the last cell and did not jump: the instruction is over, so it halts.
+            if std::mem::take(&mut machine.past_end)
+                && machine.instruction_set.format.pc_overflow == PcOverflow::Halt
+            {
+                machine.halted = true;
+            }
         }
 
         MicroOp::PcToAb => {
@@ -86,7 +93,10 @@ pub fn execute(machine: &mut Machine, op: MicroOp) {
             }
         }
         MicroOp::DbToAb => machine.cpu.mar = machine.address(mbr),
-        MicroOp::AbToPc => machine.cpu.pc = machine.address(machine.cpu.mar as i32),
+        MicroOp::AbToPc => {
+            let mar = machine.cpu.mar;
+            jump(machine, mar as i32);
+        }
         MicroOp::AbLast => machine.cpu.mar = machine.address(-1),
 
         MicroOp::AccZero => machine.set_acc(0),
@@ -159,7 +169,14 @@ pub fn execute(machine: &mut Machine, op: MicroOp) {
     }
 }
 
+// A new PC from the instruction, so it no longer runs past the last cell.
+fn jump(machine: &mut Machine, address: i32) {
+    machine.cpu.pc = machine.address(address);
+    machine.past_end = false;
+}
+
 // Only the cells of the format exist; what comes after the last one is up to the format too.
+// Halt waits for the end of the instruction, which may still jump.
 fn next_pc(machine: &mut Machine) {
     let format = machine.instruction_set.format;
     let last = (format.cells().max(1) - 1) as u16;
@@ -174,6 +191,6 @@ fn next_pc(machine: &mut Machine) {
     match format.pc_overflow {
         PcOverflow::Wrap => machine.cpu.pc = 0,
         PcOverflow::Stay => machine.cpu.pc = last,
-        PcOverflow::Halt => machine.halted = true,
+        PcOverflow::Halt => machine.past_end = true,
     }
 }

@@ -527,6 +527,40 @@ fn hex_numbers_spelled_like_mnemonics_after_a_directive_are_numbers() {
     assert!(refused.1.contains("line 1: ADD is out of range, 0 to FF"), "{}", refused.1);
 }
 
+// With Halt past the end, an instruction in the last cell still jumps; any other halts there.
+#[test]
+fn a_jump_in_the_last_cell_jumps_and_anything_else_halts_there() {
+    let path = temp("last-cell.json");
+    let file = |last: i32| {
+        // OUT and HALT at 10, the word in FF.
+        let mut memory = vec![0; 256];
+        memory[0x10] = 0x0A00;
+        memory[0x11] = 0xFF00;
+        memory[0xFF] = last;
+        let set = r#"{"name":"Halt","format":{"pc_overflow":"Halt"},"definitions":[
+            {"code":8,"mnemonic":"JZ","opcode":"JumpIfZero"},
+            {"code":10,"mnemonic":"OUT","opcode":"Output"},
+            {"code":255,"mnemonic":"HALT","opcode":"Halt"}]}"#;
+
+        fs::write(
+            &path,
+            format!(r#"{{"name":"x","entry_point":255,"memory":{memory:?},"instruction_set":{set}}}"#),
+        )
+        .unwrap();
+
+        run(&[&path])
+    };
+
+    let jumped = file(0x0810);
+    let halted = file(0);
+    fs::remove_file(&path).unwrap();
+
+    assert_eq!((jumped.0.as_str(), jumped.2), ("0\n", 0), "{}", jumped.1);
+    assert!(jumped.1.contains("halted at 11"), "{}", jumped.1);
+    assert_eq!((halted.0.as_str(), halted.2), ("", 0), "{}", halted.1);
+    assert!(halted.1.contains("halted at FF"), "{}", halted.1);
+}
+
 #[test]
 fn the_trace_shows_an_instruction_before_its_error() {
     let path = temp("divide-by-zero-traced.asm");
