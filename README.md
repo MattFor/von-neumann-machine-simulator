@@ -12,7 +12,7 @@ A modern alternative to the [Johnny simulator](https://github.com/Laubersheini/j
 
 - Johnny's way of working: step by instruction or by micro step, and watch the control unit. Drive the machine with a button per micro step and record new instructions. Johnny's `.ram` programs and `.mc` microcode load as they are.
 - Seven machines on one engine: Standard, Johnny, Bonsai, Little Man Computer, MARIE, CARDIAC and SAP-1. Each keeps its own program.
-- Back undoes up to 4096 steps, memory, registers and console included. Run stops on breakpoints.
+- Back undoes up to 4096 steps and restores memory, registers and the console. Run stops on breakpoints.
 - Machines of your own: rename instructions, edit their micro steps and the fetch, and set the radix, word digits, cells and accumulator range.
 - `.asm` programs with labels, in the mnemonics of any set, and MARIE's `.mas`. Programs save as JSON, `.ram`, `.asm` or `.mas`.
 - Dark and light themes, a tooltip on every button, and a Guide tab with a table for users coming from Johnny.
