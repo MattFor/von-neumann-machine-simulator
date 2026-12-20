@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use serde::{Deserialize, Serialize};
 
 use super::{ACC_MAX, ACC_MIN, MEMORY_SIZE};
@@ -222,6 +224,15 @@ impl Format {
         u16::from_str_radix(digits, radix)
             .ok()
             .map(|word| self.value(word.into()))
+    }
+
+    // The numbers the data bus carries; one put on it is cut to fit.
+    pub fn bus_values(&self) -> RangeInclusive<i32> {
+        match self.data_encoding {
+            DataEncoding::Unsigned => 0..=0xffff,
+            DataEncoding::TwosComplement => i16::MIN as i32..=i16::MAX as i32,
+            DataEncoding::Lmc => -999..=999,
+        }
     }
 
     // A word as the number it stands for: MARIE's FFFF is -1.

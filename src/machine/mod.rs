@@ -358,11 +358,9 @@ impl Machine {
 
     // A word from anywhere but the memory, by a step or by hand: no cell holds it.
     pub(super) fn set_data_bus(&mut self, value: i32) {
-        self.cpu.mbr = match self.instruction_set.format.data_encoding {
-            DataEncoding::Unsigned => value.clamp(0, 0xffff),
-            DataEncoding::TwosComplement => value.clamp(i16::MIN as i32, i16::MAX as i32),
-            DataEncoding::Lmc => value.clamp(-999, 999),
-        };
+        let values = self.instruction_set.format.bus_values();
+
+        self.cpu.mbr = value.clamp(*values.start(), *values.end());
         self.bus_cell = None;
     }
 

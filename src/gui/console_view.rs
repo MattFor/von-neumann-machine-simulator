@@ -1,6 +1,6 @@
 use egui::Ui;
 
-use crate::machine::{Format, Machine};
+use crate::machine::{Format, InstructionSet, Machine};
 
 // Numbers as the command line's --input reads them, so 0xFFFF is -1 on MARIE.
 fn parse(format: &Format, input: &str) -> Option<Vec<i32>> {
@@ -8,6 +8,25 @@ fn parse(format: &Format, input: &str) -> Option<Vec<i32>> {
         .split_whitespace()
         .map(|raw| format.parse_input(raw))
         .collect()
+}
+
+// Why typed input is not sent.
+#[derive(Debug, PartialEq)]
+enum Refused {
+    NotNumbers,
+    // A number IN would cut to fit, like 5000 on LMC, which reads as 999.
+    Outside(i32),
+}
+
+// The numbers to queue for IN, unless one is no number or one IN would not keep as typed.
+fn read(set: &InstructionSet, input: &str) -> Result<Vec<i32>, Refused> {
+    let values = parse(&set.format, input).ok_or(Refused::NotNumbers)?;
+    let keeps = set.input_values();
+
+    match values.iter().find(|value| !keeps.contains(value)) {
+        Some(&value) => Err(Refused::Outside(value)),
+        None => Ok(values),
+    }
 }
 
 pub fn show(ui: &mut Ui, machine: &mut Machine) {
@@ -39,9 +58,9 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
         );
 
         let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let values = parse(&machine.instruction_set.format, &input);
+        let values = read(&machine.instruction_set, &input);
         let clicked = ui
-            .add_enabled(values.is_some(), egui::Button::new("Send"))
+            .add_enabled(values.is_ok(), egui::Button::new("Send"))
             .on_hover_text("Queue these numbers for IN to read")
             .clicked();
 
@@ -51,7 +70,7 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
 
         // Bad input stays in the field to be fixed instead of being dropped.
         match values {
-            Some(values) if clicked || enter => {
+            Ok(values) if clicked || enter => {
                 for value in values {
                     machine.push_input(value);
                 }
@@ -59,8 +78,19 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
                 input.clear();
             }
 
-            None => {
+            Err(Refused::NotNumbers) => {
                 ui.colored_label(ui.visuals().error_fg_color, "numbers only");
+            }
+
+            Err(Refused::Outside(value)) => {
+                let keeps = machine.instruction_set.input_values();
+                let (min, max) = (keeps.start(), keeps.end());
+
+                ui.colored_label(ui.visuals().error_fg_color, format!("{min} to {max} only"))
+                    .on_hover_text(format!(
+                        "IN keeps numbers from {min} to {max} on this machine, and would cut \
+                         {value} to fit"
+                    ));
             }
 
             _ => {}
@@ -109,6 +139,28 @@ mod tests {
         assert_eq!(parse(&Format::marie(), "0xFFFF 12 -3"), Some(vec![-1, 12, -3]));
         assert_eq!(parse(&Format::default(), "0xFFFF"), Some(vec![0xffff]));
         assert_eq!(parse(&Format::marie(), "1 x"), None);
+    }
+
+    // 5000 typed on LMC was sent, and IN read it as 999.
+    #[test]
+    fn input_in_would_cut_to_fit_is_not_sent() {
+        let (standard, lmc) = (InstructionSet::default(), InstructionSet::lmc());
+        let (marie, cardiac) = (InstructionSet::marie(), InstructionSet::cardiac());
+
+        assert_eq!(read(&lmc, "-999 999"), Ok(vec![-999, 999]));
+        assert_eq!(read(&lmc, "5 5000 -5000"), Err(Refused::Outside(5000)));
+        assert_eq!(read(&lmc, "5 x"), Err(Refused::NotNumbers));
+
+        // The accumulator's limits, not the word's.
+        assert_eq!(read(&standard, "19999"), Ok(vec![19999]));
+        assert_eq!(read(&standard, "0xFFFF"), Err(Refused::Outside(0xffff)));
+        assert_eq!(read(&standard, "-1"), Err(Refused::Outside(-1)));
+
+        assert_eq!(read(&marie, "0xFFFF -32768"), Ok(vec![-1, -32768]));
+
+        // CARDIAC's INP puts input on the data bus, which keeps three digits and a sign.
+        assert_eq!(cardiac.input_values(), -999..=999);
+        assert_eq!(read(&cardiac, "1000"), Err(Refused::Outside(1000)));
     }
 
     // A fast run that prints and halts left the console a frame short of its last lines.
