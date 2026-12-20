@@ -94,7 +94,9 @@ const SECTIONS: [(&str, &str); 9] = [
          Tick Operand to make the operand part of an instruction, like LMC's INP (901) and OUT \
          (902), which share code 9. Tick Mask as well and only the operand bits under the mask \
          have to match, like MARIE's three Skipconds. Two instructions that match the same \
-         words are marked duplicate: only the first of them runs.",
+         words are marked duplicate: only the first of them runs. Two with the same mnemonic, \
+         in any case, are marked same name, and one without a mnemonic no name: the memory \
+         cannot tell them apart, and a program saved as .asm writes their words as DAT lines.",
     ),
     (
         "Programs as text",
