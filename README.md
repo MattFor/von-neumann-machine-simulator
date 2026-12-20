@@ -4,7 +4,7 @@
 
 A desktop simulator of a simple accumulator machine: memory, registers, a CPU and the data bus between them, with a console for input and output.
 
-![The simulator window in the advanced view, part way through the countdown example.](docs/images/countdown-mid-run.png)
+![Four views of the simulator: the simple view part way through the countdown example, the advanced view on a micro step with the control unit and both buses, the Instruction Set tab with the micro steps of every instruction, and the SAP-1 machine in the light theme with its carry and zero flags](docs/images/showcase.png)
 
 A modern alternative to the [Johnny simulator](https://github.com/Laubersheini/johnny), as a native app for Linux, Windows and macOS. It opens and saves Johnny's files and adds five more machines, Back, an assembler and a command line. Start in the simple view, then switch to the advanced view to see every micro step.
 
