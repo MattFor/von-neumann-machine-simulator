@@ -50,7 +50,8 @@ const SECTIONS: [(&str, &str); 9] = [
          runs. Run started on a breakpoint runs that instruction first, so press Run again to \
          carry on.\n\n\
          A program starts at address 0. To start it somewhere else, switch on Advanced, set \
-         the program counter in the CPU card and press Set as entry point.",
+         the program counter in the CPU card and press Set as entry point. Reset starts there \
+         from then on, and the button is greyed out while the program counter is on it.",
     ),
     (
         "Console",
