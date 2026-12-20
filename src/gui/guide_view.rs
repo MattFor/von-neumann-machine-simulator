@@ -40,7 +40,9 @@ const SECTIONS: [(&str, &str); 9] = [
          (Val, negative numbers included). Asm shows the instruction the cell runs as, so a word \
          that is no instruction shows its code with a ?. The orange row is the next \
          instruction and the view follows it: the cell the program counter points at, or the \
-         one the fetch reads when it moves the program counter first. No row is orange once \
+         one the fetch reads when it moves the program counter first. While an instruction \
+         runs it is the one after it, where its pc++ or jump leaves the program counter; a \
+         jump on a condition is only known once it has run. No row is orange once \
          the fetch has a word that no cell holds, put on the data bus by hand or read from a \
          cell changed since. The teal row is the cell the address bus points at, so the one \
          that was last read or written.\n\n\
