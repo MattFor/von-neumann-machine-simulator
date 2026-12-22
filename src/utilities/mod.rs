@@ -1,16 +1,34 @@
-use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 
 // Far above any program or set the app writes; a wrong pick must not fill the memory.
 const FILE_LIMIT: u64 = 16 * 1024 * 1024;
 
-pub fn read_text(path: &Path) -> anyhow::Result<String> {
+#[cfg(not(target_arch = "wasm32"))]
+fn read(path: &Path) -> anyhow::Result<Vec<u8>> {
+    use std::io::Read;
+
     let mut bytes = Vec::new();
 
-    File::open(path)?
+    std::fs::File::open(path)?
         .take(FILE_LIMIT + 1)
         .read_to_end(&mut bytes)?;
+
+    Ok(bytes)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write_text(path: &Path, text: &str) -> anyhow::Result<()> {
+    Ok(std::fs::write(path, text)?)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub use crate::web::download as write_text;
+#[cfg(target_arch = "wasm32")]
+use crate::web::read;
+
+pub fn read_text(path: &Path) -> anyhow::Result<String> {
+    let bytes = read(path)?;
+
     anyhow::ensure!(
         bytes.len() as u64 <= FILE_LIMIT,
         "the file is larger than 16 MB"

@@ -8,12 +8,16 @@ pub mod source;
 
 use eframe::egui;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use crate::debugger::debug::Debug;
 use gui_state::{AppState, MAX_SPEED, MIN_SPEED, PRESETS, UiMode, preset_of};
 
 const FRAME: Duration = Duration::from_micros(16_667);
+
+// The smallest window the layout is made for.
+pub const MIN_SIZE: egui::Vec2 = egui::vec2(854.0, 480.0);
 
 const CUSTOM: (&str, &str) = (
     "Custom",
@@ -33,8 +37,10 @@ const ZOOM_KEY: &str = "zoom";
 
 pub struct VnmApp {
     pub state: AppState,
-    // As of the last frame, for save, which has no context to ask.
+    // The one picked, as of the last frame: save has no context to ask.
     zoom: f32,
+    // The one last set by fit.
+    fitted: f32,
 }
 
 impl VnmApp {
@@ -82,6 +88,7 @@ impl VnmApp {
         Self {
             state,
             zoom: cc.egui_ctx.zoom_factor(),
+            fitted: 0.0,
         }
     }
 }
@@ -112,17 +119,46 @@ impl eframe::App for VnmApp {
 }
 
 impl VnmApp {
+    // Zooms out where the smallest window does not fit, as on a phone, and back in where it does.
+    fn fit(&mut self, ctx: &egui::Context) {
+        let zoom = ctx.zoom_factor();
+
+        if zoom != self.fitted {
+            self.zoom = zoom;
+        }
+
+        // The page at a zoom of 1.
+        let shown = ctx.pixels_per_point() / ctx.native_pixels_per_point().unwrap_or(1.0);
+        let room = ctx.content_rect().size() * shown / MIN_SIZE;
+        let fitted = self.zoom.min(room.min_elem());
+
+        // Rounding must not ask for a new frame forever.
+        if (fitted - zoom).abs() > 0.001 {
+            ctx.set_zoom_factor(fitted);
+            self.fitted = fitted;
+        }
+    }
+
     fn draw(&mut self, ui: &mut egui::Ui) {
         self.draw_at(ui, Instant::now());
     }
 
     // A frame at `now`: tests pass their own clock, so a busy computer does not change what runs.
     fn draw_at(&mut self, ui: &mut egui::Ui, now: Instant) {
-        self.zoom = ui.ctx().zoom_factor();
+        // A window has a smallest size, a page does not.
+        if cfg!(target_arch = "wasm32") {
+            self.fit(ui.ctx());
+        } else {
+            self.zoom = ui.ctx().zoom_factor();
+        }
 
+        #[cfg(not(target_arch = "wasm32"))]
         for file in ui.input(|input| input.raw.dropped_files.clone()) {
             self.state.open(file.path());
         }
+
+        #[cfg(target_arch = "wasm32")]
+        crate::web::open_arrived(ui.ctx(), &mut self.state);
 
         // Before drawing, so the frame shows the instructions it ran.
         self.state.tick(now);
@@ -321,10 +357,49 @@ mod tests {
 
     // An emptied fetch makes Step do nothing, which the Machine tab would otherwise not explain.
     #[test]
+    fn a_page_smaller_than_the_smallest_window_is_zoomed_out_until_it_fits() {
+        let mut app = VnmApp {
+            state: AppState::new(),
+            zoom: 1.0,
+            fitted: 0.0,
+        };
+        let ctx = egui::Context::default();
+
+        // A phone upright, on its side, a big page, then a zoom picked there that a phone undoes.
+        for (width, height, picked, expected) in [
+            (390.0, 844.0, None, 390.0 / 854.0),
+            (844.0, 390.0, None, 390.0 / 480.0),
+            (1708.0, 960.0, None, 1.0),
+            (1708.0, 960.0, Some(1.5), 1.5),
+            (390.0, 844.0, None, 390.0 / 854.0),
+            (1708.0, 960.0, None, 1.5),
+        ] {
+            if let Some(picked) = picked {
+                ctx.set_zoom_factor(picked);
+            }
+
+            for _ in 0..4 {
+                let size = egui::vec2(width, height) / ctx.zoom_factor();
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| app.fit(ui.ctx()));
+                output.textures_delta.clear();
+            }
+
+            assert!((ctx.zoom_factor() - expected).abs() < 0.002, "{width} {expected}");
+        }
+
+        assert_eq!(app.zoom, 1.5);
+    }
+
+    #[test]
     fn a_set_that_fails_its_check_says_why_in_the_status_bar() {
         let mut app = VnmApp {
             state: AppState::new(),
             zoom: 1.0,
+            fitted: 0.0,
         };
         let ctx = egui::Context::default();
         let why = "the fetch needs at least one micro step";
@@ -359,6 +434,7 @@ mod tests {
                     let mut app = VnmApp {
                         state: AppState::new(),
                         zoom: 1.0,
+                        fitted: 0.0,
                     };
                     let ctx = egui::Context::default();
                     crate::gui::theme::apply(&ctx);
@@ -447,6 +523,7 @@ mod tests {
         let mut app = VnmApp {
             state: AppState::new(),
             zoom: 1.0,
+            fitted: 0.0,
         };
 
         let size = egui::vec2(1180.0, 760.0);

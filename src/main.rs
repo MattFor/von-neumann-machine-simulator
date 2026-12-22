@@ -1,3 +1,6 @@
+// Parts of the engine serve only the command line, which a browser does not have.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 mod app;
 mod assembler;
 mod cli;
@@ -7,7 +10,10 @@ mod gui;
 mod machine;
 mod program;
 mod utilities;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 
 // A double click on Windows opens a console for the program alone. The window has no use for
@@ -57,6 +63,12 @@ fn leave_own_console() {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    web::start();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
@@ -73,7 +85,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1180.0, 760.0])
-            .with_min_inner_size([854.0, 480.0]),
+            .with_min_inner_size(app::MIN_SIZE),
         ..Default::default()
     };
 

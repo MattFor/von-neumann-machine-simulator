@@ -5,11 +5,12 @@ use crate::exercise::{self, Exercise};
 use crate::machine::InstructionSet;
 use crate::machine::Machine;
 use crate::program::{EXAMPLES, Example, Program, has_extension, is_ram};
-use crate::utilities::read_text;
+use crate::utilities::{read_text, write_text};
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 pub const MIN_SPEED: usize = 1;
 pub const MAX_SPEED: usize = 100_000;
@@ -106,6 +107,15 @@ impl Exercises {
     }
 }
 
+pub const PROGRAM_FILES: [(&str, &str); 4] = [
+    ("Program", "json"),
+    ("Johnny program", "ram"),
+    ("Assembly", "asm"),
+    ("MARIE assembly", "mas"),
+];
+
+pub const SET_FILES: [(&str, &str); 2] = [("Instruction set", "json"), ("Johnny microcode", "mc")];
+
 pub struct AppState {
     pub mode: UiMode,
 
@@ -143,7 +153,7 @@ pub struct AppState {
 
     pub debug: Option<DebugState>,
 
-    pub last_tick: std::time::Instant,
+    pub last_tick: Instant,
     pub time_accumulator: f64,
 }
 
@@ -612,15 +622,48 @@ impl AppState {
         self.status_message = "Memory cleared".to_string();
     }
 
-    pub fn open_program(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Program", &["json", "ram", "asm", "mas"])
+    #[cfg(not(target_arch = "wasm32"))]
+    fn pick_file(&mut self, name: &str, extensions: &[&str], open: fn(&mut Self, &Path)) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter(name, extensions)
             .pick_file()
-        else {
-            return;
-        };
+        {
+            open(self, &path);
+        }
+    }
 
-        self.open_program_at(&path);
+    // A browser hands the file over some frames later.
+    #[cfg(target_arch = "wasm32")]
+    fn pick_file(&mut self, name: &str, extensions: &[&str], open: fn(&mut Self, &Path)) {
+        crate::web::pick(name, extensions, open);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn save_file(&mut self, name: &str, kinds: &[(&str, &str)], save: fn(&mut Self, &Path)) {
+        if let Some(path) = kinds
+            .iter()
+            .fold(rfd::FileDialog::new(), |dialog, (kind, extension)| {
+                dialog.add_filter(*kind, &[*extension])
+            })
+            .set_file_name(format!("{name}.{}", kinds[0].1))
+            .save_file()
+        {
+            save(self, &path);
+        }
+    }
+
+    // A browser has no dialog for the name and the kind: a menu picks the kind.
+    #[cfg(target_arch = "wasm32")]
+    fn save_file(&mut self, name: &str, kinds: &[(&str, &str)], save: fn(&mut Self, &Path)) {
+        save(self, Path::new(&format!("{name}.{}", kinds[0].1)));
+    }
+
+    pub fn open_program(&mut self) {
+        self.pick_file(
+            "Program",
+            &["json", "ram", "asm", "mas"],
+            Self::open_program_at,
+        );
     }
 
     // A file dropped on the window or named on the command line: a program, an instruction set
@@ -638,12 +681,7 @@ impl AppState {
     }
 
     pub fn open_exercises(&mut self) {
-        if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Exercises", &["json"])
-            .pick_file()
-        {
-            self.open_exercises_at(&path);
-        }
+        self.pick_file("Exercises", &["json"], Self::open_exercises_at);
     }
 
     pub fn open_exercises_at(&mut self, path: &Path) {
@@ -734,35 +772,21 @@ impl AppState {
         }
     }
 
+    // Text from the Assembly tab is a text file, unless said otherwise.
     pub fn save_program(&mut self) {
+        self.save_program_as(if self.mode == UiMode::Assembly { 2 } else { 0 });
+    }
+
+    // With one of PROGRAM_FILES offered first.
+    pub fn save_program_as(&mut self, kind: usize) {
         let name = self
             .program_name
             .clone()
             .unwrap_or_else(|| "program".to_string());
-        let mut filters = [
-            ("Program", "json"),
-            ("Johnny program", "ram"),
-            ("Assembly", "asm"),
-            ("MARIE assembly", "mas"),
-        ];
+        let mut kinds = PROGRAM_FILES;
+        kinds.rotate_left(kind);
 
-        // Text from the Assembly tab is a text file, unless said otherwise.
-        if self.mode == UiMode::Assembly {
-            filters.rotate_left(2);
-        }
-
-        let Some(path) = filters
-            .iter()
-            .fold(rfd::FileDialog::new(), |dialog, (name, extension)| {
-                dialog.add_filter(*name, &[*extension])
-            })
-            .set_file_name(format!("{name}.{}", filters[0].1))
-            .save_file()
-        else {
-            return;
-        };
-
-        self.save_program_at(&path);
+        self.save_file(&name, &kinds, Self::save_program_at);
     }
 
     // The program as it was loaded or typed, so a saved one runs again. Only a .ram file holds
@@ -779,7 +803,7 @@ impl AppState {
 
         // The Assembly tab saves the text it shows, also half typed.
         let saved = if is_text && self.mode == UiMode::Assembly {
-            std::fs::write(path, &self.source.text).map_err(anyhow::Error::from)
+            write_text(path, &self.source.text)
         } else if is_ram(path) {
             Program::from_machine(name.clone(), &self.machine).save(path)
         } else {
@@ -811,14 +835,7 @@ impl AppState {
     }
 
     pub fn open_instruction_set(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Instruction set", &["json", "mc"])
-            .pick_file()
-        else {
-            return;
-        };
-
-        self.open_set_at(&path);
+        self.pick_file("Instruction set", &["json", "mc"], Self::open_set_at);
     }
 
     pub fn open_set_at(&mut self, path: &Path) {
@@ -851,19 +868,13 @@ impl AppState {
         }
     }
 
-    pub fn save_instruction_set(&mut self) {
+    // With one of SET_FILES offered first.
+    pub fn save_set_as(&mut self, kind: usize) {
         let name = self.machine.instruction_set.name.clone();
+        let mut kinds = SET_FILES;
+        kinds.rotate_left(kind);
 
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Instruction set", &["json"])
-            .add_filter("Johnny microcode", &["mc"])
-            .set_file_name(format!("{name}.json"))
-            .save_file()
-        else {
-            return;
-        };
-
-        self.save_set_at(&path);
+        self.save_file(&name, &kinds, Self::save_set_at);
     }
 
     // A name ending in .mc saves Johnny microcode, anything else JSON.
