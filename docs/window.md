@@ -76,3 +76,16 @@ The keys work on the Machine and Assembly tabs, the zoom everywhere.
 The programs of all machines, speed, visible panels, the view, the machine, zoom, theme and
 window size are remembered between launches. A program, an instruction set or a file of
 exercises dropped on the window opens. So does one named on the command line.
+
+## In the browser
+
+[mattfor.com/apps/von-neumann-machine-simulator](https://mattfor.com/apps/von-neumann-machine-simulator/)
+runs the same app without an installation. Programs run on your computer and are not sent
+anywhere. These things differ:
+
+- **Save** and **Save Set** open a menu with the kinds of file, and the file goes to the
+  browser's downloads. `Ctrl+S` takes `.asm` on the Assembly tab and `.json` elsewhere.
+- Programs and settings are remembered by that browser. Clearing its site data erases them, so
+  save what you want to keep.
+- `F5` and `Ctrl+R` run and reset the program. To reload the page, use the browser's button.
+- There is no command line, so marking a class with `check` needs the installed app.
