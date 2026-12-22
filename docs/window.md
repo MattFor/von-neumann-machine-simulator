@@ -1,26 +1,40 @@
 # The Window
 
-Pick a program from **Example**, then **Run** or **Step**. There is one for every
-machine, and it loads on its machine. The **Guide** tab explains everything in the
+The app opens with a small program. Press **Run** or **Step**. **Example** has more for
+every machine and loads each on its machine. The **Guide** tab explains everything in the
 app, and every button has a tooltip.
 
 The app starts in a simple view: memory, registers and the data bus. **Advanced**
-(top right) adds the teal Address Bus bar above the cards, the control unit, the
-buttons to drive the machine by hand and the view switches. The arrow of the last micro
-step lights up. **Machine** next to it picks the machine to simulate.
+(top right) adds the teal Address Bus bar above the cards, the control unit and the
+buttons to drive the machine by hand. The arrow of the last micro step lights up. The list
+next to it picks the machine to simulate. **View** switches the cards of the advanced view
+on and off and sets the zoom and the theme.
 
-| Key      | Action                            |
-|----------|-----------------------------------|
-| `F5`     | Run / pause                       |
-| `F10`    | Step                              |
-| `F9`     | Back: undo the last step          |
-| `F11`    | Micro step (control unit visible) |
-| `Ctrl+R` | Reset the CPU                     |
-| `Ctrl+O` | Open a program                    |
-| `Ctrl+S` | Save the program                  |
+| Key          | Action                                        |
+|--------------|-----------------------------------------------|
+| `F5`         | Run / pause, after a halt start over          |
+| `F6`         | Restart: the memory as it was loaded or typed |
+| `F10`        | Step                                          |
+| `F9`         | Back: undo the last step                      |
+| `F11`        | Micro step (control unit visible)             |
+| `Ctrl+Enter` | Assemble the text on the Assembly tab         |
+| `Ctrl+R`     | Reset the CPU, the memory stays as it is      |
+| `Ctrl+O`     | Open a program                                |
+| `Ctrl+S`     | Save the program                              |
+| `Ctrl++`     | Zoom in, `Ctrl+-` out, `Ctrl+0` back          |
 
-The keys work on the Machine tab.
+The keys work on the Machine and Assembly tabs, the zoom everywhere.
 
+- **Assembly**: the same machine with the program as text in place of the memory cells.
+  Every line shows the address of its cell, and the running line is followed. Mistakes are
+  listed with their lines. **Run**, **Step** and **Check** put a changed text into the
+  memory first. **Reload** writes the text anew from the cells. **Save** on this tab
+  keeps labels and comments, also of a half-typed program.
+- **Exercises**: tasks to program. **Check** runs your program through every case and says
+  what went wrong. [Exercises](exercises.md) tells teachers how to write their own.
+- **Trace**, in the Registers card: the instructions since Reset, each with the accumulator
+  after it and what it wrote or printed. **Copy** puts the table on the clipboard for a
+  spreadsheet or a lab report.
 - **Memory**: each cell is one word, an instruction code and then an operand. Edit a
   cell through its instruction, its operand or the number it holds (`Val`, negative
   numbers included). The instruction column shows what the cell runs as. The orange
@@ -37,7 +51,9 @@ The keys work on the Machine tab.
   Back has nothing to undo after them. Each machine keeps its own steps, so switching
   machines loses none.
 - **Registers**: the ones the last step changed are highlighted. A machine with flags,
-  like SAP-1, also shows its carry (`CF`) and zero (`ZF`) flags.
+  like SAP-1, also shows its carry (`CF`) and zero (`ZF`) flags. Hover over a number to read
+  it in decimal, hex and binary. Under **Next** stands what the next instruction will do,
+  like `ACC = ACC + mem[0A]`.
 - **Console**: `OUT` prints here. When the program stops on `IN`, type one or more
   numbers and press Enter; a running program carries on by itself. `0x` and `0b`
   values are words in the machine's encoding, as with `--input`.
@@ -57,5 +73,6 @@ The keys work on the Machine tab.
   minus set flags, like SAP-1's. A format the
   machine can't hold is not applied, and the tab says why.
 
-Speed, visible panels, the view, the machine, theme and window size are remembered
-between launches.
+The programs of all machines, speed, visible panels, the view, the machine, zoom, theme and
+window size are remembered between launches. A program, an instruction set or a file of
+exercises dropped on the window opens. So does one named on the command line.

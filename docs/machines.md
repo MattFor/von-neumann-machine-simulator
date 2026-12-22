@@ -1,6 +1,6 @@
 # Machines
 
-The **Machine** picker has seven presets. Each keeps its own program, so switching
+The picker at the top right has seven machines. Each keeps its own program, so switching
 loses nothing.
 
 | Machine             | Words                                                                        |
@@ -27,7 +27,7 @@ flag, and `JC` and `JZ` jump on them; nothing else changes the flags. The regist
 show them as `CF` and `ZF`.
 
 Johnny and Bonsai work like the [Johnny simulator](https://github.com/Laubersheini/johnny).
-**Open Program** reads Johnny's `.ram` files and **Open Set** its `.mc` microcode
+**Open** reads Johnny's `.ram` files and **Open Set** its `.mc` microcode
 files. As in Johnny, they load into any machine of Johnny's words, like Bonsai or a
 set from a `.mc` file; from any other machine they switch to Johnny, and the machine
 left is kept as it was. A `.mc` file's first block, which Johnny calls `FETCH`, becomes
