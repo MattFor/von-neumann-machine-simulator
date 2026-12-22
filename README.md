@@ -4,18 +4,22 @@
 
 A desktop simulator of a simple accumulator machine: memory, registers, a CPU and the data bus between them, with a console for input and output.
 
-![Four views of the simulator: the simple view part way through the countdown example, the advanced view on a micro step with the control unit and both buses, the Instruction Set tab with the micro steps of every instruction, and the SAP-1 machine in the light theme with its carry and zero flags](docs/images/showcase.png)
+![A Little Man Computer program that divides 17 by 5, stopped on a breakpoint with its trace beside it](docs/images/showcase.png)
 
-A modern alternative to the [Johnny simulator](https://github.com/Laubersheini/johnny), as a native app for Linux, Windows and macOS. It opens and saves Johnny's files and adds five more machines, Back, an assembler and a command line. Start in the simple view, then switch to the advanced view to see every micro step.
+It is made for university courses in computer architecture. Students write assembly and watch it run, down to the micro steps. Teachers write exercises and mark a whole class with one command. It is a native app for Linux, Windows and macOS and works offline.
+
+It is also a modern alternative to the [Johnny simulator](https://github.com/Laubersheini/johnny): it keeps Johnny's way of working and opens and saves its files.
 
 ## Features
 
-- Johnny's way of working: step by instruction or by micro step, and watch the control unit. Drive the machine with a button per micro step and record new instructions. Johnny's `.ram` programs and `.mc` microcode load as they are.
-- Seven machines on one engine: Standard, Johnny, Bonsai, Little Man Computer, MARIE, CARDIAC and SAP-1. Each keeps its own program.
-- Back undoes up to 4096 steps and restores memory, registers and the console. Run stops on breakpoints.
-- Machines of your own: rename instructions, edit their micro steps and the fetch, and set the radix, word digits, cells and accumulator range.
-- `.asm` programs with labels, in the mnemonics of any set, and MARIE's `.mas`. Programs save as JSON, `.ram`, `.asm` or `.mas`.
-- Dark and light themes, a tooltip on every button, and a Guide tab with a table for users coming from Johnny.
+- Seven machines: Little Man Computer, MARIE, CARDIAC, SAP-1, Johnny, Bonsai and a hex Standard machine. MARIE's `.mas` files and Johnny's `.ram` programs and `.mc` microcode open as they are.
+- An assembly editor with labels, comments and breakpoints. It lists every mistake with its line and highlights the line that runs.
+- Step by instruction or by micro step, and go back up to 4096 steps. You can also play the control unit yourself, with a button per micro step.
+- A trace of every instruction, with the accumulator and the cells it wrote. It pastes into a spreadsheet or a lab report.
+- 21 exercises that run your program through test cases and say what went wrong. Teachers can [write their own](docs/exercises.md).
+- Machines of your own: record instructions, edit their micro steps, and set the radix, the word size and the number of cells.
+
+![The advanced view of the Johnny machine part way through a SAVE instruction, with the control unit, the CPU and both buses](docs/images/control-unit.png)
 
 ## Requirements
 
@@ -36,17 +40,17 @@ cargo install --path . --locked
 von-neumann-machine-simulator
 # Run a program without the window: prints 42
 von-neumann-machine-simulator run tests/programs/lmc-add.asm --machine lmc --input 12,30
-# The first 6 Fibonacci numbers, each instruction traced on stderr
-von-neumann-machine-simulator run tests/programs/standard-fibonacci.asm --machine standard --input 6 --trace
-# Convert to MARIE's own assembly
-von-neumann-machine-simulator convert tests/programs/marie-add.asm add.mas --machine marie
-# Every option and exit code
+# Print each instruction too, with the accumulator after it
+von-neumann-machine-simulator run tests/programs/marie-sum.asm --machine marie --input 10 --trace
+# Mark programs against an exercise: prints ok or FAIL for each
+von-neumann-machine-simulator check assets/exercises.json tests/programs/lmc-*.asm --exercise "Multiply" --machine lmc
+# Every command, option and exit code
 von-neumann-machine-simulator --help
 ```
 
-In the window, pick a program from **Example**, then press **Run** (`F5`) or **Step** (`F10`).
+In the window, press **Run** (`F5`) or **Step** (`F10`), or go to **Exercises** and pick a task. The **Guide** tab explains the rest.
 
-More: [the window](docs/window.md), [machines and instructions](docs/machines.md), [program files](docs/program-files.md), [command line](docs/command-line.md).
+More: [the window](docs/window.md), [exercises](docs/exercises.md), [machines and instructions](docs/machines.md), [program files](docs/program-files.md), [command line](docs/command-line.md).
 
 ## Building
 
