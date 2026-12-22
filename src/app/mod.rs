@@ -19,6 +19,9 @@ const FRAME: Duration = Duration::from_micros(16_667);
 // The smallest window the layout is made for.
 pub const MIN_SIZE: egui::Vec2 = egui::vec2(854.0, 480.0);
 
+// The room machine_bar needs with the longest machine name.
+const MACHINE_BAR: f32 = 310.0;
+
 const CUSTOM: (&str, &str) = (
     "Custom",
     "The instruction set or its format matches none of the machines; pick the machine again \
@@ -139,6 +142,60 @@ impl VnmApp {
         }
     }
 
+    // At the right of the top bar: Advanced, the machine and the View menu.
+    fn machine_bar(&mut self, ui: &mut egui::Ui) {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            controls::view_menu(ui, &mut self.state);
+
+            let current = preset_of(&self.state.machine.instruction_set);
+            let (label, hint) = current.map_or(CUSTOM, |preset| PRESETS[preset]);
+
+            egui::ComboBox::from_id_salt("machine_picker")
+                .selected_text(label)
+                .height(300.0)
+                .show_ui(ui, |ui| {
+                    for (preset, (name, hint)) in PRESETS.into_iter().enumerate() {
+                        // Says what it does, as the changes to the set are gone after it.
+                        let restores = current.is_none() && preset == self.state.preset;
+                        let (name, hint) = if restores {
+                            (format!("{name}: put its set back"), controls::HINT_RESTORE)
+                        } else {
+                            (name.to_string(), hint)
+                        };
+
+                        if ui
+                            .selectable_label(current == Some(preset), name)
+                            .on_hover_text(hint)
+                            .clicked()
+                        {
+                            self.state.pick(preset);
+                        }
+                    }
+
+                    if current.is_none() {
+                        ui.selectable_label(true, CUSTOM.0).on_hover_text(CUSTOM.1);
+                    }
+                })
+                .response
+                .on_hover_text(format!(
+                    "The machine to simulate. {hint}. Each machine keeps its own program, \
+                     so switching loses nothing"
+                ));
+
+            // Framed, so that it reads as a switch and not as text.
+            if ui
+                .add(egui::Button::new("Advanced").selected(self.state.advanced))
+                .on_hover_text(
+                    "Show everything: the control unit with its micro steps, the buttons \
+                     to drive the machine by hand",
+                )
+                .clicked()
+            {
+                self.state.advanced = !self.state.advanced;
+            }
+        });
+    }
+
     fn draw(&mut self, ui: &mut egui::Ui) {
         self.draw_at(ui, Instant::now());
     }
@@ -166,7 +223,7 @@ impl VnmApp {
         let layout = self.state.layout();
 
         egui::Panel::top("top_menu").show(ui, |ui| {
-            ui.horizontal(|ui| {
+            let row = ui.horizontal(|ui| {
                 for (mode, label, hint) in [
                     (UiMode::Machine, "Machine", "The memory cells, the registers and the console"),
                     (
@@ -204,48 +261,19 @@ impl VnmApp {
                     self.state.mode = UiMode::Debug;
                 }
 
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    controls::view_menu(ui, &mut self.state);
+                let fits = ui.available_width() >= MACHINE_BAR;
 
-                    let current = preset_of(&self.state.machine.instruction_set);
-                    let (label, hint) = current.map_or(CUSTOM, |preset| PRESETS[preset]);
+                if fits {
+                    self.machine_bar(ui);
+                }
 
-                    egui::ComboBox::from_id_salt("machine_picker")
-                        .selected_text(label)
-                        .show_ui(ui, |ui| {
-                            for (preset, (name, hint)) in PRESETS.into_iter().enumerate() {
-                                if ui
-                                    .selectable_label(current == Some(preset), name)
-                                    .on_hover_text(hint)
-                                    .clicked()
-                                {
-                                    self.state.pick(preset);
-                                }
-                            }
-
-                            if current.is_none() {
-                                ui.selectable_label(true, CUSTOM.0).on_hover_text(CUSTOM.1);
-                            }
-                        })
-                        .response
-                        .on_hover_text(format!(
-                            "The machine to simulate. {hint}. Each machine keeps its own program, \
-                             so switching loses nothing"
-                        ));
-
-                    // Framed, so that it reads as a switch and not as text.
-                    if ui
-                        .add(egui::Button::new("Advanced").selected(self.state.advanced))
-                        .on_hover_text(
-                            "Show everything: the control unit with its micro steps, the buttons \
-                             to drive the machine by hand",
-                        )
-                        .clicked()
-                    {
-                        self.state.advanced = !self.state.advanced;
-                    }
-                });
+                fits
             });
+
+            // Zoomed in, the tabs would run under it.
+            if !row.inner {
+                ui.horizontal(|ui| self.machine_bar(ui));
+            }
         });
 
         egui::Panel::bottom("status_bar").show(ui, |ui| {
@@ -253,7 +281,6 @@ impl VnmApp {
                 let status = self.state.status();
                 let color = match status {
                     "Running" => ui.visuals().selection.bg_fill,
-                    "Halted" => ui.visuals().error_fg_color,
                     "Waiting for input" => ui.visuals().warn_fg_color,
                     _ => ui.visuals().text_color(),
                 };
@@ -516,6 +543,108 @@ mod tests {
                 });
             }
         });
+    }
+
+    // Zoomed in, Advanced lay over the Guide tab.
+    #[test]
+    fn the_top_bar_never_covers_a_tab() {
+        let ctx = egui::Context::default();
+        crate::gui::theme::apply(&ctx);
+
+        for width in (500..1290).step_by(10).map(|width| width as f32) {
+            let mut app = VnmApp {
+                state: AppState::new(),
+                zoom: 1.0,
+                fitted: 0.0,
+            };
+            // The longest name.
+            app.state.pick(3);
+
+            let mut shapes = Vec::new();
+
+            for _ in 0..3 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 480.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+                output.textures_delta.clear();
+                shapes = output.shapes;
+            }
+
+            let bounds = |label: &str| {
+                shapes
+                    .iter()
+                    .find_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(text) if text.galley.text() == label => {
+                            Some(text.visual_bounding_rect())
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("no {label} at {width}"))
+            };
+
+            for tab in ["Machine", "Assembly", "Exercises", "Instruction Set", "Guide"] {
+                let covered = bounds(tab).expand(4.0).intersects(bounds("Advanced"));
+                assert!(!covered, "{tab} at {width}");
+            }
+        }
+    }
+
+    // Sticking to the bottom lands a frame late, and after the last step no other frame came.
+    #[test]
+    fn the_trace_shows_its_last_row_once_the_app_is_idle() {
+        let mut app = VnmApp {
+            state: AppState::new(),
+            zoom: 1.0,
+            fitted: 0.0,
+        };
+        let ctx = egui::Context::default();
+        crate::gui::theme::apply(&ctx);
+
+        let idle = |app: &mut VnmApp| {
+            for frame in 0..30 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1180.0, 640.0),
+                    )),
+                    time: Some(frame as f64),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+                output.textures_delta.clear();
+
+                let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+
+                if delay == Duration::MAX {
+                    return output.shapes;
+                }
+            }
+
+            panic!("never idle");
+        };
+
+        // The last one on its own, as at the end of a run: a HALT, which moves nothing else.
+        app.state.load_first_example();
+        app.state.machine.run_steps(25);
+        idle(&mut app);
+        app.state.machine.run_steps(1);
+        assert!(app.state.machine.halted);
+
+        let last = app.state.machine.instructions.to_string();
+        let shown = idle(&mut app).iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => {
+                text.galley.text() == last
+                    && clipped.clip_rect.contains_rect(text.visual_bounding_rect())
+            }
+            _ => false,
+        });
+
+        assert!(shown, "row {last}");
     }
 
     #[test]

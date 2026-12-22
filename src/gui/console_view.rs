@@ -1,5 +1,6 @@
 use egui::Ui;
 
+use super::{settle, text_field};
 use crate::machine::{Format, InstructionSet, Machine};
 
 // Numbers as the command line's --input reads them, so 0xFFFF is -1 on MARIE.
@@ -51,10 +52,10 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
         let id = egui::Id::unique("console_input");
         let mut input: String = ui.data(|data| data.get_temp(id)).unwrap_or_default();
 
-        let field = ui.add(
-            egui::TextEdit::singleline(&mut input)
-                .desired_width(160.0)
-                .hint_text("numbers, then Enter"),
+        let field = text_field(
+            ui,
+            egui::TextEdit::singleline(&mut input).hint_text("numbers, then Enter"),
+            176.0,
         );
 
         // A program that starts to wait for a number gets one typed right away.
@@ -109,15 +110,7 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
         ui.data_mut(|data| data.insert_temp(id, input));
     });
 
-    // Sticking to the bottom lands a frame late, so grown output gets one more frame, idle or not.
-    let length = egui::Id::unique("console_length");
-    let before = ui.data_mut(|data| {
-        std::mem::replace(data.get_temp_mut_or(length, 0), machine.output.len())
-    });
-
-    if before != machine.output.len() {
-        ui.ctx().request_repaint();
-    }
+    let before = settle(ui, "console_length", machine.output.len());
 
     // Output cut at its limit is shorter than the text the scroll offset was set for, so this
     // pass would show past its end, a blank console: egui lays it out again from the new end.

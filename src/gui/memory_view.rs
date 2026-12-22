@@ -3,13 +3,18 @@ use egui::Ui;
 use super::radix_drag;
 use crate::machine::{Definition, InstructionSet, Machine};
 
-const HIGHLIGHT_DARK: egui::Color32 = egui::Color32::from_rgb(55, 30, 0);
+const HIGHLIGHT_DARK: egui::Color32 = egui::Color32::from_rgb(74, 56, 24);
 const HIGHLIGHT_LIGHT: egui::Color32 = egui::Color32::from_rgb(255, 225, 170);
 const ADDRESS_BUS_DARK: egui::Color32 = egui::Color32::from_rgb(14, 52, 48);
 const ADDRESS_BUS_LIGHT: egui::Color32 = egui::Color32::from_rgb(202, 237, 230);
 // The row of the next instruction.
 pub fn highlight(dark: bool) -> egui::Color32 {
     if dark { HIGHLIGHT_DARK } else { HIGHLIGHT_LIGHT }
+}
+
+// The row of the cell the address bus points at.
+pub fn addressed(dark: bool) -> egui::Color32 {
+    if dark { ADDRESS_BUS_DARK } else { ADDRESS_BUS_LIGHT }
 }
 
 const SCROLL_TO: &str = "memory_scroll_to";
@@ -20,27 +25,52 @@ pub fn scroll_to(ui: &Ui, address: usize) {
 
 pub struct Header {
     pub label: &'static str,
+    // Where the card has no room for the column that says what a cell does.
+    pub short: &'static str,
     pub description: &'static str,
 }
 
-const COLUMN_HEADERS: [Header; 4] = [
+const COLUMN_HEADERS: [Header; 5] = [
     Header {
-        label: "Adr",
+        label: "Address",
+        short: "Adr",
         description: "Address (click one to toggle a breakpoint)",
     },
     Header {
-        label: "Asm",
+        label: "Instruction",
+        short: "Asm",
         description: "The instruction in this cell",
     },
     Header {
-        label: "Opnd",
+        label: "Operand",
+        short: "Opnd",
         description: "Operand: usually the address the instruction works on",
     },
     Header {
-        label: "Val",
+        label: "Value",
+        short: "Val",
         description: "The number the cell holds, negative ones included (hover a cell to read it as an instruction)",
     },
+    Header {
+        label: "What it does",
+        short: "",
+        description: "What the instruction does, worked out from its micro steps. Cells that hold 0 stay blank",
+    },
 ];
+
+// The widths of the columns for `room`, which has the gaps taken off. The last is 0 in a card too
+// narrow to say what a cell does.
+fn columns(room: f32, address: f32, gap: f32) -> [f32; 5] {
+    let rest = room - address;
+    let wide = [112.0, 60.0, 76.0];
+    let effect = rest - wide.iter().sum::<f32>() - gap;
+
+    if effect >= 170.0 {
+        [address, wide[0], wide[1], wide[2], effect]
+    } else {
+        [address, rest * 0.46, rest * 0.23, rest * 0.31, 0.0]
+    }
+}
 
 // The code and operand a fetch of the cell gives, and which definition the executor runs for them.
 pub fn decode(set: &InstructionSet, cell: i32) -> (i32, i32, Option<usize>) {
@@ -106,13 +136,17 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
     let set = machine.instruction_set.clone();
     let (max_code, max_operand, _) = set.limits();
     let cells = set.format.cells();
-    let column_width = (ui.available_width() - 3.0 * ui.spacing().item_spacing.x) / 4.0; // 4 columns, 3 gaps
+    let font = egui::TextStyle::Monospace.resolve(ui.style());
+    let glyph = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
+    let gap = ui.spacing().item_spacing.x;
+    // The digits, and the dot of a breakpoint beside them.
+    let address = glyph * (set.format.operand_digits as f32 + 2.0) + 14.0;
+    let widths = columns(ui.available_width() - 3.0 * gap, address.max(52.0), gap);
+    let [address_width, instruction_width, operand_width, value_width, effect_width] = widths;
 
-    egui::Grid::new("memory_header")
-        .striped(true)
-        .show(ui, |ui| {
-            print_headers(ui, row_height, column_width);
-        });
+    egui::Grid::new("memory_header").show(ui, |ui| {
+        print_headers(ui, row_height, widths);
+    });
 
     let scroll_height = ui.available_height().max(0.0);
 
@@ -137,11 +171,8 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
         .flatten();
 
     let address_bus = machine.address(machine.cpu.mar as i32) as usize;
-    let (highlight, address_bus_highlight) = if ui.visuals().dark_mode {
-        (HIGHLIGHT_DARK, ADDRESS_BUS_DARK)
-    } else {
-        (HIGHLIGHT_LIGHT, ADDRESS_BUS_LIGHT)
-    };
+    let dark = ui.visuals().dark_mode;
+    let (highlight, address_bus_highlight) = (highlight(dark), addressed(dark));
 
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt("memory_scroll")
@@ -193,26 +224,60 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
 
                         let breakpoint = machine.breakpoints.contains(&(address as u16));
                         let label = if breakpoint {
-                            egui::RichText::new(format!("● {shown_address}"))
-                                .color(ui.visuals().error_fg_color)
+                            egui::RichText::new(shown_address).color(ui.visuals().error_fg_color)
                         } else {
                             egui::RichText::new(shown_address)
                         };
 
+                        let mut hint = String::new();
+
+                        if Some(address) == marked {
+                            hint += "The next instruction\n";
+                        }
+
+                        if address == address_bus {
+                            hint += "The cell the address bus points at\n";
+                        }
+
+                        if fixed {
+                            hint += "This cell always holds the same word and can't be changed\n";
+                        }
+
                         let address_cell = ui
                             .add_sized(
-                                [column_width, row_height],
+                                [address_width, row_height],
                                 egui::Label::new(label.monospace())
                                     .truncate()
                                     .selectable(false)
                                     .sense(egui::Sense::click()),
                             )
-                            .on_hover_text(if fixed {
-                                "This cell always holds the same word and can't be changed. \
-                                 Click to toggle a breakpoint"
-                            } else {
-                                "Click to toggle a breakpoint"
-                            });
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(hint + "Click to toggle a breakpoint");
+
+                        if Some(address) == marked {
+                            let bar = egui::Rect::from_min_size(
+                                address_cell.rect.min,
+                                egui::vec2(3.0, row_height),
+                            );
+
+                            ui.painter().rect_filled(bar, 0.0, ui.visuals().warn_fg_color);
+                        }
+
+                        // Beside the address, which so stays in its place, and faint under the
+                        // pointer to show where a click puts one.
+                        if breakpoint || address_cell.hovered() {
+                            ui.painter().text(
+                                address_cell.rect.left_center() + egui::vec2(5.0, 0.0),
+                                egui::Align2::LEFT_CENTER,
+                                "\u{25CF}",
+                                font.clone(),
+                                if breakpoint {
+                                    ui.visuals().error_fg_color
+                                } else {
+                                    ui.visuals().weak_text_color()
+                                },
+                            );
+                        }
 
                         if address_cell.clicked() && !machine.breakpoints.remove(&(address as u16))
                         {
@@ -223,14 +288,16 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
                         // Truncated to the width left, which the button padding comes on top of.
                         let combo_response = ui
                             .scope(|ui| {
-                                ui.set_max_width(column_width - 2.0 * ui.spacing().button_padding.x);
+                                ui.set_max_width(
+                                    instruction_width - 2.0 * ui.spacing().button_padding.x,
+                                );
 
                                 if fixed {
                                     ui.disable();
                                 }
 
                                 egui::ComboBox::from_id_salt(("opcode", address))
-                                    .width(column_width)
+                                    .width(instruction_width)
                                     .truncate()
                                     .selected_text(set.mnemonic_for(code, operand))
                                     .show_ui(ui, |ui| {
@@ -281,7 +348,7 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
                         let operand_field = ui
                             .add_enabled_ui(code <= max_code && !fixed, |ui| {
                                 ui.add_sized(
-                                    [column_width, row_height],
+                                    [operand_width, row_height],
                                     radix_drag(&mut operand, set.format, set.format.operand_digits)
                                         .range(0..=max_operand),
                                 )
@@ -294,10 +361,12 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
                         }
                         .changed();
 
+                        let effect = machine.effect(set.format.fetched(cell));
+
                         let value_changed = ui
                             .add_enabled_ui(!fixed, |ui| {
                                 ui.add_sized(
-                                    [column_width, row_height],
+                                    [value_width, row_height],
                                     egui::DragValue::new(&mut value)
                                         .range(set.values())
                                         .clamp_existing_to_range(false),
@@ -305,12 +374,24 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
                             })
                             .inner
                             .on_hover_text(format!(
-                                "{}\n{}",
-                                machine.describe(set.format.fetched(cell)),
-                                machine.effect(set.format.fetched(cell))
+                                "{}\n{effect}",
+                                machine.describe(set.format.fetched(cell))
                             ))
                             .on_disabled_hover_text(&locked)
                             .changed();
+
+                        // An empty cell would say the same on every row.
+                        if effect_width > 0.0 && cell != 0 {
+                            let effect = egui::RichText::new(effect);
+                            let coloured = Some(address) == marked || address == address_bus;
+
+                            left(
+                                ui,
+                                effect_width,
+                                row_height,
+                                if coloured { effect } else { effect.weak() },
+                            );
+                        }
 
                         // Only an edit writes, so that just showing a cell never rewrites it.
                         if let Some(definition) = picked {
@@ -331,14 +412,34 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
     ui.data_mut(|data| data.insert_temp(view_id, shown));
 }
 
-fn print_headers(ui: &mut Ui, row_height: f32, column_width: f32) {
-    for header in COLUMN_HEADERS {
-        let r = ui.add_sized(
-            [column_width, row_height],
-            egui::Label::new(egui::RichText::new(header.label).monospace()).truncate(),
-        );
+// Text at the left of a cell; add_sized would centre it.
+fn left(ui: &mut Ui, width: f32, height: f32, text: egui::RichText) -> egui::Response {
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, height),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_width(width);
+            ui.add(egui::Label::new(text).truncate())
+        },
+    )
+    .inner
+}
 
-        r.on_hover_text(header.description);
+fn print_headers(ui: &mut Ui, row_height: f32, widths: [f32; 5]) {
+    let wide = widths[4] > 0.0;
+
+    for (index, (header, width)) in COLUMN_HEADERS.into_iter().zip(widths).enumerate() {
+        let text = if wide { header.label } else { header.short };
+        let text = egui::RichText::new(text).weak();
+
+        // Each as its cells are: names and sentences at the left, numbers in the middle.
+        let response = match index {
+            4 if !wide => continue,
+            1 | 4 => left(ui, width, row_height, text),
+            _ => ui.add_sized([width, row_height], egui::Label::new(text).truncate()),
+        };
+
+        response.on_hover_text(header.description);
     }
 }
 
@@ -414,6 +515,19 @@ mod tests {
         }
 
         (used, shapes)
+    }
+
+    #[test]
+    fn what_a_cell_does_shows_only_where_there_is_room_for_it() {
+        for room in [205.0, 400.0, 500.0, 760.0, 1100.0] {
+            let widths = columns(room, 52.0, 8.0);
+            let gap = if widths[4] > 0.0 { 8.0 } else { 0.0 };
+
+            assert!((widths.iter().sum::<f32>() + gap - room).abs() < 0.01, "{widths:?}");
+            assert_eq!(widths[4] > 0.0, room >= 480.0, "{room}");
+            // -32768 needs about this much.
+            assert!(widths[3] >= 46.0, "{widths:?}");
+        }
     }
 
     // A long name like MARIE's Skipcond >0 once pushed the card past its border.

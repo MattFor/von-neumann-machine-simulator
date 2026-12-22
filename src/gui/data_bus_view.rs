@@ -98,11 +98,12 @@ pub fn show(
         StrokeKind::Inside,
     );
 
-    for (anchor, align, text) in [
+    for (anchor, align, text, font) in [
         (
             field.left_center() - vec2(12.0, 0.0),
             Align2::RIGHT_CENTER,
-            "Data Bus".to_string(),
+            "Data bus".to_string(),
+            FontId::proportional(14.0),
         ),
         (
             field.right_center() + vec2(12.0, 0.0),
@@ -112,6 +113,7 @@ pub fn show(
                 10 => String::new(),
                 _ => format!("= {value}"),
             },
+            FontId::monospace(14.0),
         ),
         (
             field.center(),
@@ -121,10 +123,10 @@ pub fn show(
             } else {
                 format.text(word, digits)
             },
+            FontId::monospace(14.0),
         ),
     ] {
-        ui.painter()
-            .text(anchor, align, text, FontId::monospace(14.0), colors.bar_text);
+        ui.painter().text(anchor, align, text, font, colors.bar_text);
     }
 
     if by_hand
