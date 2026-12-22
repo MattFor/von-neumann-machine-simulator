@@ -115,9 +115,36 @@ fn is_name(token: &str) -> bool {
         && token.chars().all(|c| c.is_alphanumeric() || c == '_')
 }
 
-// Text in the set's mnemonics to memory words from address 0 and the address the program starts
-// at, or every mistake with its line.
+// Where the comment of a line starts, or its end. MARIE's / also covers //.
+pub fn code_end(line: &str) -> usize {
+    line.find([';', '#', '/']).unwrap_or(line.len())
+}
+
+// A program from text: its words from address 0, the address it starts at, and the line and
+// address of every cell it fills, in the order of the lines.
+pub struct Assembled {
+    pub memory: Vec<i32>,
+    pub entry_point: u16,
+    pub cells: Vec<(usize, u16)>,
+}
+
+// The words and the start of a program, or every mistake as "line 3: ...".
 pub fn assemble(text: &str, set: &InstructionSet) -> Result<(Vec<i32>, u16), Vec<String>> {
+    assemble_lines(text, set)
+        .map(|program| (program.memory, program.entry_point))
+        .map_err(|errors| {
+            errors
+                .into_iter()
+                .map(|(line, message)| format!("line {line}: {message}"))
+                .collect()
+        })
+}
+
+// Text in the set's mnemonics to a program, or every mistake with its line, counted from 1.
+pub fn assemble_lines(
+    text: &str,
+    set: &InstructionSet,
+) -> Result<Assembled, Vec<(usize, String)>> {
     let format = &set.format;
     let cells = format.cells();
     let last = format.text(cells as i32 - 1, 1);
@@ -134,12 +161,7 @@ pub fn assemble(text: &str, set: &InstructionSet) -> Result<(Vec<i32>, u16), Vec
     // First pass: the address of every statement and label.
     for (index, source) in text.lines().enumerate() {
         let line = index + 1;
-        // MARIE's / also covers //.
-        let code = [";", "#", "/"]
-            .into_iter()
-            .filter_map(|mark| source.find(mark))
-            .min()
-            .map_or(source, |end| &source[..end]);
+        let code = &source[..code_end(source)];
 
         let mut label = None;
         let mut rest = code;
@@ -334,15 +356,19 @@ pub fn assemble(text: &str, set: &InstructionSet) -> Result<(Vec<i32>, u16), Vec
     }
 
     if errors.is_empty() {
-        return Ok((memory, entry_point as u16));
+        return Ok(Assembled {
+            memory,
+            entry_point: entry_point as u16,
+            cells: statements
+                .iter()
+                .map(|statement| (statement.line, statement.address as u16))
+                .collect(),
+        });
     }
 
     errors.sort_by_key(|(line, _)| *line);
 
-    Err(errors
-        .into_iter()
-        .map(|(line, message)| format!("line {line}: {message}"))
-        .collect())
+    Err(errors)
 }
 
 fn data_range(encoding: DataEncoding, kind: DataKind, max_word: i32) -> (i32, i32) {
@@ -439,6 +465,8 @@ pub fn disassemble(memory: &[i32], entry_point: u16, set: &InstructionSet) -> St
 fn line(word: i32, set: &InstructionSet) -> String {
     let format = &set.format;
     let (code, operand) = set.split(word);
+    // HALT rather than HALT 0.
+    let bare = operand == 0 && !set.uses_operand(code, operand);
     let operand = format.text(operand, 1);
     let data = match format.data_encoding {
         DataEncoding::Lmc if word < 0 => format!("DAT {word}"),
@@ -459,11 +487,17 @@ fn line(word: i32, set: &InstructionSet) -> String {
                 .unwrap_or_default();
 
             // As named, as MARIE's Skipcond 400, and bare like LMC's INP.
-            [
+            let mut forms = [
                 format!("{} {operand}", definition.mnemonic),
                 format!("{first} {operand}"),
                 definition.mnemonic.clone(),
-            ]
+            ];
+
+            if bare {
+                forms.rotate_right(1);
+            }
+
+            forms
         })
         // DEC and HEX for a set with an instruction called DAT.
         .chain([
@@ -479,7 +513,7 @@ fn line(word: i32, set: &InstructionSet) -> String {
 mod tests {
     use super::*;
     use crate::machine::Machine;
-    use crate::program::examples;
+    use crate::program::EXAMPLES;
 
     fn round_trip(memory: &[i32], entry_point: u16, set: &InstructionSet) {
         let text = disassemble(memory, entry_point, set);
@@ -511,10 +545,11 @@ mod tests {
 
     #[test]
     fn bundled_examples_round_trip_with_their_presets() {
-        for example in examples() {
-            let program = &example.program;
+        for example in &EXAMPLES {
+            let program = example.program();
+            let set = program.instruction_set.as_ref().unwrap();
 
-            round_trip(&program.memory, program.entry_point, &example.preset);
+            round_trip(&program.memory, program.entry_point, set);
         }
     }
 
@@ -734,7 +769,7 @@ mod tests {
 
         assert_eq!(entry_point, 0);
         assert_eq!(memory, [0x53, 0xe0, 0x37, 0x85, 0x61, 0xe0, 0xf0, 1]);
-        assert!(disassemble(&memory, entry_point, &set).starts_with("LDI 3\nOUT 0\nSUB 7\n"));
+        assert!(disassemble(&memory, entry_point, &set).starts_with("LDI 3\nOUT\nSUB 7\n"));
         assert_eq!(output, "3\n2\n1\n0\n");
     }
 

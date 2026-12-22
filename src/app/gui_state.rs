@@ -1,12 +1,18 @@
+use super::source::Source;
+use crate::assembler::assemble_lines;
 use crate::debugger::debug::Debug as DebugState;
+use crate::exercise::{self, Exercise};
 use crate::machine::InstructionSet;
 use crate::machine::Machine;
-use crate::program::{Program, has_extension, is_ram};
+use crate::program::{EXAMPLES, Example, Program, has_extension, is_ram};
+use crate::utilities::read_text;
+use std::collections::HashSet;
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 pub const MIN_SPEED: usize = 1;
-pub const MAX_SPEED: usize = 10_000;
+pub const MAX_SPEED: usize = 100_000;
 
 // Name and description of every machine, in the order of InstructionSet::presets.
 pub const PRESETS: [(&str, &str); 7] = [
@@ -46,14 +52,19 @@ pub const PRESETS: [(&str, &str); 7] = [
 
 // Which preset a set is, if it is one exactly; anything else is Custom.
 pub fn preset_of(set: &InstructionSet) -> Option<usize> {
-    InstructionSet::presets()
-        .iter()
+    // Asked every frame.
+    static SETS: LazyLock<[InstructionSet; 7]> = LazyLock::new(InstructionSet::presets);
+
+    SETS.iter()
         .position(|preset| preset == set)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiMode {
     Machine,
+    // The machine, with the program as text in place of the memory cells.
+    Assembly,
+    Exercises,
     Instructions,
     Guide,
 
@@ -61,16 +72,58 @@ pub enum UiMode {
     Debug,
 }
 
+// The exercises on the Exercises tab, the picked one, and how the last check of it went.
+pub struct Exercises {
+    pub list: Vec<Exercise>,
+    pub picked: usize,
+    pub solved: HashSet<usize>,
+    // Started: its task stays above the machine.
+    pub started: bool,
+    pub results: Option<Vec<Result<u64, String>>>,
+}
+
+impl Exercises {
+    fn new(list: Vec<Exercise>) -> Self {
+        Self {
+            list,
+            picked: 0,
+            solved: HashSet::new(),
+            started: false,
+            results: None,
+        }
+    }
+
+    pub fn current(&self) -> &Exercise {
+        &self.list[self.picked]
+    }
+
+    pub fn pick(&mut self, index: usize) {
+        if index != self.picked {
+            self.picked = index;
+            self.started = false;
+            self.results = None;
+        }
+    }
+}
+
 pub struct AppState {
     pub mode: UiMode,
 
+    // Of the Assembly and Machine tabs, the first was the last one left.
+    on_text: bool,
+
     pub machine: Machine,
+
+    // The program of the loaded machine as text.
+    pub source: Source,
 
     // The preset whose machine is loaded; editing its set does not make it another one's.
     pub preset: usize,
 
-    // The machines of the other presets with their program names.
-    pub others: Vec<(usize, Machine, Option<String>)>,
+    // The machines of the other presets with their program names and texts.
+    pub others: Vec<(usize, Machine, Option<String>, Source)>,
+
+    pub exercises: Exercises,
 
     // Off shows the simple view, on shows everything.
     pub advanced: bool,
@@ -98,10 +151,14 @@ impl AppState {
     pub fn new() -> Self {
         Self {
             mode: UiMode::Machine,
+            on_text: false,
 
             machine: Machine::new(),
+            source: Source::default(),
             preset: 0,
             others: Vec::new(),
+
+            exercises: Exercises::new(exercise::bundled()),
 
             advanced: false,
 
@@ -125,13 +182,181 @@ impl AppState {
         }
     }
 
-    pub fn halted(&self) -> bool {
-        self.machine.halted
+    // To another tab.
+    pub fn go(&mut self, mode: UiMode) {
+        match self.mode {
+            UiMode::Assembly => self.on_text = true,
+            UiMode::Machine => self.on_text = false,
+            _ => {}
+        }
+
+        self.mode = mode;
+    }
+
+    // Run, Step and Check run what the Assembly tab shows, so a changed text goes into the memory
+    // first; also from the Exercises tab, if that is where the user came from. False if it has
+    // mistakes.
+    fn ready(&mut self) -> bool {
+        let on_text = match self.mode {
+            UiMode::Assembly => true,
+            UiMode::Machine => false,
+            _ => self.on_text,
+        };
+
+        if !on_text {
+            return true;
+        }
+
+        self.source.follow(&self.machine);
+
+        self.source.in_memory(&self.machine) || self.assemble()
     }
 
     pub fn step(&mut self) {
-        self.machine.step();
-        self.sync_running();
+        if self.ready() {
+            self.machine.step();
+            self.sync_running();
+        }
+    }
+
+    // Starts and pauses. A halted program starts over.
+    pub fn run_or_pause(&mut self) {
+        if self.running {
+            self.running = false;
+        } else if self.ready() {
+            if self.machine.halted {
+                self.machine.restart();
+                self.status_message.clear();
+            }
+
+            self.last_tick = Instant::now();
+            self.running = true;
+        }
+    }
+
+    pub fn restart(&mut self) {
+        self.running = false;
+
+        if self.ready() {
+            self.machine.restart();
+            self.status_message = "Started over".to_string();
+        }
+    }
+
+    // Puts the text of the Assembly tab into the memory; false if it has mistakes.
+    pub fn assemble(&mut self) -> bool {
+        self.running = false;
+
+        let program = match self.source.outcome(&self.machine.instruction_set) {
+            Ok(program) => Program {
+                name: String::new(),
+                entry_point: program.entry_point,
+                memory: program.memory.clone(),
+                instruction_set: None,
+                source: None,
+            },
+
+            Err(errors) => {
+                let (line, message) = &errors[0];
+                let more = match errors.len() {
+                    1 => String::new(),
+                    count => format!(", and {} more", count - 1),
+                };
+
+                self.status_message = format!("Could not assemble: line {line}: {message}{more}");
+                return false;
+            }
+        };
+
+        if let Err(error) = program.check_on(&self.machine.instruction_set) {
+            self.status_message = format!("Could not assemble: {error}");
+            return false;
+        }
+
+        // The same program with a line changed: its breakpoints stay.
+        let breakpoints = std::mem::take(&mut self.machine.breakpoints);
+        program.apply(&mut self.machine);
+        self.machine.breakpoints = breakpoints;
+
+        self.status_message = "Assembled into the memory".to_string();
+
+        true
+    }
+
+    // Runs the program through every case of the picked exercise.
+    pub fn check_exercise(&mut self) {
+        let preset = self.exercise_machine();
+
+        if preset != self.preset {
+            self.status_message = format!(
+                "Could not check: the exercise is for the {} machine, press Start to go there",
+                PRESETS[preset].0
+            );
+            return;
+        }
+
+        if !self.ready() {
+            return;
+        }
+
+        let format = self.machine.instruction_set.format;
+        let exercise = self.exercises.current().clone();
+        let results = exercise.check(&Program::from_original(String::new(), &self.machine));
+        let right = results.iter().filter(|result| result.is_ok()).count();
+        let wrong = results
+            .iter()
+            .zip(&exercise.cases)
+            .find_map(|(result, case)| Some((case, result.as_ref().err()?)));
+
+        if wrong.is_none() {
+            self.exercises.solved.insert(self.exercises.picked);
+        }
+
+        self.status_message = match wrong {
+            None => format!("Solved: all {right} cases of {} are right", exercise.title),
+            Some((case, error)) => format!(
+                "{right} of {} cases are right. Given {}: {error}",
+                results.len(),
+                case.given(format)
+            ),
+        };
+        self.exercises.results = Some(results);
+    }
+
+    // Whether the machine holds a bundled example nobody has changed.
+    fn holds_example(&self) -> bool {
+        let program = Program::from_original(String::new(), &self.machine);
+
+        EXAMPLES
+            .iter()
+            .filter(|example| example.preset == self.preset)
+            .map(Example::program)
+            .any(|example| {
+                program.same(&example)
+                    && self.source.own().is_none_or(|text| Some(text) == example.source.as_deref())
+            })
+    }
+
+    pub fn exercise_machine(&self) -> usize {
+        self.exercises
+            .current()
+            .machine_for(self.preset, &self.machine.instruction_set)
+    }
+
+    // On its machine. An example makes room for the solution, a program of the user's stays.
+    pub fn start_exercise(&mut self) {
+        self.switch(self.exercise_machine());
+
+        if self.holds_example() {
+            self.clear();
+        }
+
+        self.exercises.started = true;
+        self.go(UiMode::Assembly);
+        self.status_message = format!(
+            "Started {}",
+            self.exercises.current().title
+        );
     }
 
     pub fn back(&mut self) {
@@ -228,40 +453,57 @@ impl AppState {
             return;
         }
 
-        let (machine, name) = match self.others.iter().position(|(slot, ..)| *slot == preset) {
-            Some(index) => {
-                let (_, machine, name) = self.others.remove(index);
+        let (machine, name, source) =
+            match self.others.iter().position(|(slot, ..)| *slot == preset) {
+                Some(index) => {
+                    let (_, machine, name, source) = self.others.remove(index);
 
-                (machine, name)
-            }
+                    (machine, name, source)
+                }
 
-            None => {
-                let mut machine = Machine::new();
-                machine.instruction_set = InstructionSet::presets()[preset].clone();
+                None => {
+                    let mut machine = Machine::new();
+                    machine.instruction_set = InstructionSet::presets()[preset].clone();
 
-                (machine, None)
-            }
-        };
+                    (machine, None, Source::default())
+                }
+            };
 
         let machine = std::mem::replace(&mut self.machine, machine);
         let name = std::mem::replace(&mut self.program_name, name);
+        let source = std::mem::replace(&mut self.source, source);
 
-        self.others.push((self.preset, machine, name));
+        self.others.push((self.preset, machine, name, source));
         self.preset = preset;
+        self.exercises.results = None;
 
         self.running = false;
         self.status_message = format!("{} machine", PRESETS[preset].0);
     }
 
-    // The picker: another preset's machine as it was left, or this one's set back if it was changed.
+    // The picker: another preset's machine as it was left, with an example the first time, or
+    // this one's set back if it was changed.
     pub fn pick(&mut self, preset: usize) {
         if preset != self.preset {
+            let first = !self.others.iter().any(|(slot, ..)| *slot == preset);
+
             self.switch(preset);
+
+            if first {
+                self.load_first_example();
+            }
         } else if preset_of(&self.machine.instruction_set).is_none() {
             self.machine.instruction_set = InstructionSet::presets()[preset].clone();
             self.machine.fit_to_cells();
             self.running = false;
             self.status_message = format!("Restored the {} instruction set", PRESETS[preset].0);
+        }
+    }
+
+    // So that a machine nobody used yet has something to run.
+    pub fn load_first_example(&mut self) {
+        if let Some(example) = EXAMPLES.iter().find(|example| example.preset == self.preset) {
+            self.load(example.program());
         }
     }
 
@@ -292,11 +534,68 @@ impl AppState {
             self.route(set);
         }
 
+        self.status_message = format!("Loaded {}", program.name);
+        self.put(program);
+    }
+
+    // The program onto the loaded machine, whatever its set.
+    fn put(&mut self, program: Program) {
         program.apply(&mut self.machine);
 
         self.running = false;
-        self.status_message = format!("Loaded {}", program.name);
-        self.program_name = Some(program.name);
+        self.source = Source::typed(&program.source.unwrap_or_default());
+        self.program_name = Some(program.name).filter(|name| !name.is_empty());
+    }
+
+    // The programs of every machine with their sets, for the next launch.
+    pub fn saved_programs(&self) -> String {
+        let kept = |machine: &Machine, name: &Option<String>, source: &Source| Program {
+            source: source.own().map(str::to_string),
+            ..Program::from_original(name.clone().unwrap_or_default(), machine)
+        };
+        let programs: Vec<(usize, Program)> = self
+            .others
+            .iter()
+            .map(|(preset, machine, name, source)| (*preset, kept(machine, name, source)))
+            .chain([(self.preset, kept(&self.machine, &self.program_name, &self.source))])
+            .collect();
+
+        serde_json::to_string(&programs).unwrap_or_default()
+    }
+
+    // What the last launch left: its programs, or an example on the first one, and its machine.
+    pub fn restore(&mut self, programs: Option<&str>, picked: Option<usize>) {
+        match programs {
+            Some(programs) => self.restore_programs(programs),
+            None => self.load_first_example(),
+        }
+
+        // Picking the loaded machine again would undo the changes to its set.
+        if let Some(preset) = picked
+            && preset < PRESETS.len()
+            && preset != self.preset
+        {
+            self.pick(preset);
+        }
+
+        self.status_message.clear();
+    }
+
+    // Leaves out what no longer loads. A program whose set fails its check, as one left half
+    // edited, gets the machine's own set back.
+    fn restore_programs(&mut self, saved: &str) {
+        let programs: Vec<(usize, Program)> = serde_json::from_str(saved).unwrap_or_default();
+
+        for (preset, mut program) in programs {
+            if preset < PRESETS.len() && program.check().is_err() {
+                program.instruction_set = Some(InstructionSet::presets()[preset].clone());
+            }
+
+            if preset < PRESETS.len() && program.check().is_ok() {
+                self.switch(preset);
+                self.put(program);
+            }
+        }
     }
 
     pub fn reset(&mut self) {
@@ -308,6 +607,7 @@ impl AppState {
     pub fn clear(&mut self) {
         self.running = false;
         self.machine.clear();
+        self.source = Source::default();
         self.program_name = None;
         self.status_message = "Memory cleared".to_string();
     }
@@ -323,34 +623,112 @@ impl AppState {
         self.open_program_at(&path);
     }
 
+    // A file dropped on the window or named on the command line: a program, an instruction set
+    // or exercises. The three share .json, and each refuses the files of the others.
+    pub fn open(&mut self, path: &Path) {
+        if has_extension(path, "mc")
+            || has_extension(path, "json") && InstructionSet::load(path).is_ok()
+        {
+            self.open_set_at(path);
+        } else if has_extension(path, "json") && exercise::load(path).is_ok() {
+            self.open_exercises_at(path);
+        } else {
+            self.open_program_at(path);
+        }
+    }
+
+    pub fn open_exercises(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Exercises", &["json"])
+            .pick_file()
+        {
+            self.open_exercises_at(&path);
+        }
+    }
+
+    pub fn open_exercises_at(&mut self, path: &Path) {
+        match exercise::load(path) {
+            Ok(list) => {
+                self.status_message = match list.len() {
+                    1 => "Opened 1 exercise".to_string(),
+                    count => format!("Opened {count} exercises"),
+                };
+                self.exercises = Exercises::new(list);
+                self.go(UiMode::Exercises);
+            }
+
+            Err(error) => {
+                self.status_message = format!("Could not open exercises: {error}");
+            }
+        }
+    }
+
     // The set of a preset's machine, as switching to it would find it.
     fn set_of(&self, preset: usize) -> InstructionSet {
         match self.others.iter().find(|(slot, ..)| *slot == preset) {
-            Some((_, machine, _)) => machine.instruction_set.clone(),
+            Some((_, machine, ..)) => machine.instruction_set.clone(),
             None if preset == self.preset => self.machine.instruction_set.clone(),
             None => InstructionSet::presets()[preset].clone(),
         }
     }
 
+    // An .asm file does not say which machine it is for: the one it has the fewest mistakes on,
+    // the loaded one before the others.
+    fn machine_of(&self, text: &str) -> usize {
+        std::iter::once(self.preset)
+            .chain(0..PRESETS.len())
+            .min_by_key(|preset| {
+                assemble_lines(text, &self.set_of(*preset)).map_or_else(|errors| errors.len(), |_| 0)
+            })
+            .unwrap_or(self.preset)
+    }
+
     pub fn open_program_at(&mut self, path: &Path) {
         // Johnny's words run on any machine of them, as in Johnny, else on Johnny's, preset 1.
         let onto_johnny = is_ram(path) && !self.machine.instruction_set.format.johnny_compatible();
-        let set = if onto_johnny {
-            self.set_of(1)
+        let preset = if onto_johnny {
+            1
+        } else if has_extension(path, "asm")
+            && let Ok(text) = read_text(path)
+        {
+            self.machine_of(&text)
         } else {
-            self.machine.instruction_set.clone()
+            self.preset
         };
 
-        match Program::load(path, &set) {
+        match Program::load(path, &self.set_of(preset)) {
             Ok(program) => {
-                if onto_johnny {
-                    self.route(&InstructionSet::johnny());
-                }
+                let moved = preset != self.preset;
 
+                self.switch(preset);
                 self.load(program);
+
+                if moved {
+                    self.status_message += &format!(" on the {} machine", PRESETS[preset].0);
+                }
             }
 
             Err(error) => {
+                let mas = has_extension(path, "mas");
+
+                // Text with mistakes opens on the Assembly tab, to be fixed there.
+                if (mas || has_extension(path, "asm"))
+                    && let Ok(text) = read_text(path)
+                {
+                    if mas {
+                        self.route(&InstructionSet::marie());
+                    } else {
+                        self.switch(preset);
+                    }
+
+                    self.clear();
+                    self.source = Source::typed(&text);
+                    self.program_name = path
+                        .file_stem()
+                        .map(|stem| stem.to_string_lossy().into_owned());
+                    self.go(UiMode::Assembly);
+                }
+
                 self.status_message = format!("Could not load program: {error}");
             }
         }
@@ -361,28 +739,69 @@ impl AppState {
             .program_name
             .clone()
             .unwrap_or_else(|| "program".to_string());
+        let mut filters = [
+            ("Program", "json"),
+            ("Johnny program", "ram"),
+            ("Assembly", "asm"),
+            ("MARIE assembly", "mas"),
+        ];
 
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Program", &["json"])
-            .add_filter("Johnny program", &["ram"])
-            .add_filter("Assembly", &["asm"])
-            .add_filter("MARIE assembly", &["mas"])
-            .set_file_name(format!("{name}.json"))
+        // Text from the Assembly tab is a text file, unless said otherwise.
+        if self.mode == UiMode::Assembly {
+            filters.rotate_left(2);
+        }
+
+        let Some(path) = filters
+            .iter()
+            .fold(rfd::FileDialog::new(), |dialog, (name, extension)| {
+                dialog.add_filter(*name, &[*extension])
+            })
+            .set_file_name(format!("{name}.{}", filters[0].1))
             .save_file()
         else {
             return;
         };
 
+        self.save_program_at(&path);
+    }
+
+    // The program as it was loaded or typed, so a saved one runs again. Only a .ram file holds
+    // the memory as it is now, as in Johnny.
+    pub fn save_program_at(&mut self, path: &Path) {
         let name = path
             .file_stem()
-            .map_or(name, |stem| stem.to_string_lossy().into_owned());
+            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+        let marie = InstructionSet::marie();
+        let set = &self.machine.instruction_set;
+        let is_text = has_extension(path, "asm")
+            || has_extension(path, "mas")
+                && (&set.format, &set.definitions) == (&marie.format, &marie.definitions);
 
-        let program = Program::from_machine(name.clone(), &self.machine);
+        // The Assembly tab saves the text it shows, also half typed.
+        let saved = if is_text && self.mode == UiMode::Assembly {
+            std::fs::write(path, &self.source.text).map_err(anyhow::Error::from)
+        } else if is_ram(path) {
+            Program::from_machine(name.clone(), &self.machine).save(path)
+        } else {
+            Program {
+                source: self.source.own().map(str::to_string),
+                ..Program::from_original(name.clone(), &self.machine)
+            }
+            .save(path)
+        };
 
-        match program.save(&path) {
+        let ran = !is_ram(path)
+            && !Program::from_machine(String::new(), &self.machine)
+                .same(&Program::from_original(String::new(), &self.machine));
+
+        match saved {
             Ok(()) => {
                 self.program_name = Some(name);
-                self.status_message = format!("Saved to {}", path.display());
+                self.status_message = format!(
+                    "Saved to {}{}",
+                    path.display(),
+                    if ran { ", without what running it changed in the memory" } else { "" }
+                );
             }
 
             Err(error) => {
@@ -464,7 +883,6 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::program::examples;
     use crate::utilities::temp_path;
 
     #[test]
@@ -483,29 +901,273 @@ mod tests {
     }
 
     #[test]
+    fn run_on_the_assembly_tab_runs_the_text_it_shows() {
+        let mut state = AppState::new();
+        state.switch(3);
+        state.mode = UiMode::Assembly;
+        state.source.text = "loop INP\nOUT\nBRA loop ; again".to_string();
+        state.machine.breakpoints.insert(1);
+
+        state.run_or_pause();
+
+        assert!(state.running);
+        assert_eq!(state.machine.memory.read(2), 600);
+        assert!(state.machine.breakpoints.contains(&1));
+
+        // Another comment is no other program: the run goes on where it is.
+        state.running = false;
+        state.machine.push_input(5);
+        state.step();
+        state.source.text.push_str(" and again");
+        state.step();
+        assert_eq!(state.machine.output, "5\n");
+
+        // A mistake runs nothing and says where it is.
+        state.source.text = "INP\nTAKE 4\nBRA x".to_string();
+        state.step();
+        assert_eq!((state.machine.cpu.pc, state.machine.instructions), (2, 2));
+        assert_eq!(
+            state.status_message,
+            "Could not assemble: line 2: unknown mnemonic TAKE, and 1 more"
+        );
+
+        // The other tabs run the memory.
+        state.mode = UiMode::Machine;
+        state.step();
+        assert_eq!(state.machine.instructions, 3);
+    }
+
+    #[test]
+    fn a_halted_program_runs_again_as_it_was_loaded() {
+        let mut state = AppState::new();
+        state.load_first_example();
+
+        for _ in 0..2 {
+            state.run_or_pause();
+            state.machine.run_steps(100);
+            state.sync_running();
+
+            assert!(state.machine.halted && !state.running);
+            assert_eq!(state.machine.output, "5\n4\n3\n2\n1\n");
+        }
+    }
+
+    #[test]
+    fn a_program_is_saved_as_it_was_typed_with_its_text() {
+        let mut state = AppState::new();
+        state.switch(3);
+        state.mode = UiMode::Assembly;
+        state.source.text = "LDA n ; mine\nADD n\nSTA n\nHLT\nn DAT 4\n".to_string();
+        assert!(state.assemble());
+        state.machine.run_steps(10);
+        state.mode = UiMode::Machine;
+        assert_eq!(state.machine.memory.read(4), 8);
+
+        for name in ["typed.asm", "typed.json"] {
+            let path = temp_path(name);
+            let text = state.source.text.clone();
+            state.save_program_at(&path);
+            assert!(state.status_message.ends_with("changed in the memory"), "{name}");
+            state.source = Source::default();
+            state.clear();
+            state.open_program_at(&path);
+            std::fs::remove_file(&path).unwrap();
+
+            assert_eq!(state.source.text, text, "{name}: {}", state.status_message);
+            assert_eq!(state.machine.memory.read(4), 4, "{name}");
+            state.machine.run_steps(10);
+        }
+
+        // One that does not assemble yet is kept too, from the tab that shows it.
+        let path = temp_path("half.asm");
+        state.mode = UiMode::Assembly;
+        state.source.text = "LDA n\nST".to_string();
+        state.save_program_at(&path);
+        state.mode = UiMode::Machine;
+        state.open_program_at(&path);
+        std::fs::remove_file(&path).unwrap();
+
+        assert_eq!((state.mode, state.source.text.as_str()), (UiMode::Assembly, "LDA n\nST"));
+        assert!(
+            state.status_message.contains("line 1: unknown label n"),
+            "{}",
+            state.status_message
+        );
+    }
+
+    #[test]
+    fn every_program_is_there_again_at_the_next_launch() {
+        let mut state = AppState::new();
+        state.load_first_example();
+        state.pick(4);
+        state.source.text = "Load X\nHal".to_string();
+        state.machine.instruction_set.definitions[0].mnemonic = "Call".to_string();
+        state.pick(6);
+        state.machine.instruction_set.fetch.clear();
+        let count = state.machine.memory.read(0);
+        state.pick(3);
+        state.machine.run_steps(5);
+        state.machine.instruction_set.definitions[0].mnemonic = "PLUS".to_string();
+
+        let mut next = AppState::new();
+        next.restore(Some(&state.saved_programs()), Some(state.preset));
+
+        assert_eq!(next.preset, 3);
+        assert_eq!(next.machine.instruction_set.definitions[0].mnemonic, "PLUS");
+        assert_eq!(next.program_name.as_deref(), Some("Countdown"));
+        assert_eq!(next.machine.memory.read(0), 901);
+        assert_eq!(next.status_message, "");
+
+        next.pick(4);
+        assert_eq!(next.source.text, "Load X\nHal");
+        assert_eq!(next.machine.instruction_set.definitions[0].mnemonic, "Call");
+        next.pick(6);
+        assert_eq!(next.machine.instruction_set, InstructionSet::sap1());
+        assert_eq!(next.machine.memory.read(0), count);
+        next.pick(0);
+        assert!(next.machine.memory.read(0) != 0);
+
+        // A value from another version, or a machine that is no more, leaves the rest alone.
+        for saved in ["", "[[9, {}]]", "{"] {
+            next.restore(Some(saved), Some(9));
+            assert_eq!(next.preset, 0);
+        }
+
+        // The first launch, and one after a version that kept only the machine.
+        for (picked, preset) in [(None, 0), (Some(4), 4)] {
+            let mut first = AppState::new();
+            first.restore(None, picked);
+
+            assert_eq!(first.preset, preset);
+            assert!(first.machine.memory.read(0) != 0);
+        }
+    }
+
+    #[test]
+    fn an_exercise_is_checked_on_its_machine_with_the_text_on_the_tab() {
+        let mut state = AppState::new();
+        state.exercises.pick(1);
+        state.pick(3);
+        state.start_exercise();
+        // The example it came with is gone.
+        assert_eq!((state.machine.memory.read(0), state.source.text.as_str()), (0, ""));
+        state.source.text = "INP\nSTA a\nINP\nSUB a\nOUT\nHLT\na DAT".to_string();
+        state.check_exercise();
+
+        assert_eq!(
+            state.status_message,
+            "1 of 3 cases are right. Given 12, 30: printed 18 instead of 42"
+        );
+        assert!(state.exercises.solved.is_empty());
+
+        state.source.text = state.source.text.replace("SUB", "ADD");
+        state.check_exercise();
+
+        assert!(state.status_message.starts_with("Solved: all 3 cases"), "{}", state.status_message);
+        assert!(state.exercises.solved.contains(&1));
+
+        // From the Exercises tab, the text of the tab just left counts too.
+        state.source.text = state.source.text.replace("ADD", "SUB");
+        state.go(UiMode::Exercises);
+        state.check_exercise();
+        assert!(state.status_message.starts_with("1 of 3"), "{}", state.status_message);
+        state.source.text = state.source.text.replace("SUB", "ADD");
+        state.check_exercise();
+        assert!(state.status_message.starts_with("Solved"), "{}", state.status_message);
+
+        // One for any machine is not checked on one that reads no numbers.
+        state.pick(1);
+        state.check_exercise();
+        assert!(state.status_message.contains("Little Man Computer"), "{}", state.status_message);
+        state.pick(3);
+
+        // One for Johnny.
+        state.exercises.pick(16);
+        state.check_exercise();
+        assert_eq!(
+            state.status_message,
+            "Could not check: the exercise is for the Johnny machine, press Start to go there"
+        );
+        state.start_exercise();
+        assert_eq!(state.preset, 1);
+
+        // A program of the user's own stays.
+        state.exercises.pick(0);
+        state.pick(3);
+        state.start_exercise();
+        assert_eq!(state.machine.memory.read(3), 106);
+    }
+
+    #[test]
+    fn a_file_on_the_window_opens_as_what_it_is() {
+        let mut state = AppState::new();
+        let set = temp_path("dropped-set.json");
+        let mut named = InstructionSet::lmc();
+        named.name = "Ours".to_string();
+        std::fs::write(&set, serde_json::to_string(&named).unwrap()).unwrap();
+
+        state.open(&set);
+        std::fs::remove_file(&set).unwrap();
+        assert_eq!(state.machine.instruction_set.name, "Ours", "{}", state.status_message);
+
+        state.open(Path::new("assets/exercises.json"));
+        assert_eq!((state.mode, state.exercises.list.len()), (UiMode::Exercises, 21));
+
+        // One exercise, without a list around it.
+        let single = temp_path("single.json");
+        std::fs::write(&single, r#"{"title": "A", "task": "", "cases": [{"output": [1]}]}"#).unwrap();
+        state.go(UiMode::Machine);
+        state.open(&single);
+        std::fs::remove_file(&single).unwrap();
+        assert_eq!((state.mode, state.exercises.list.len()), (UiMode::Exercises, 1));
+
+        state.open(Path::new("assets/marie-echo.json"));
+        assert_eq!((state.preset, state.machine.memory.read(0)), (4, 0x5000));
+
+        // A program that carries no set.
+        state.pick(0);
+        state.open(Path::new("assets/countdown.json"));
+        assert_eq!((state.preset, state.machine.memory.read(0)), (0, 266));
+        assert_eq!(state.status_message, "Loaded countdown");
+
+        // Text goes to the machine that knows its mnemonics, also with a mistake in it.
+        state.open(Path::new("tests/programs/lmc-divide.asm"));
+        assert_eq!((state.preset, state.machine.memory.read(0)), (3, 901));
+        assert_eq!(
+            state.status_message,
+            "Loaded lmc-divide on the Little Man Computer machine"
+        );
+
+        let path = temp_path("mistake.asm");
+        std::fs::write(&path, "Load X\nSubtt X\nOutput\nHalt\nX, Dec 5").unwrap();
+        state.open(&path);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!((state.preset, state.mode), (4, UiMode::Assembly));
+        assert_eq!(state.source.outcome(&InstructionSet::marie()).as_ref().err().unwrap().len(), 1);
+    }
+
+    #[test]
     fn every_preset_keeps_its_own_machine_and_changed_set() {
         let mut state = AppState::new();
-        let sum = examples()
-            .into_iter()
-            .find(|example| example.name == "Johnny sum")
-            .unwrap();
+        let sum = EXAMPLES.iter().find(|example| example.preset == 1).unwrap();
 
-        state.load(sum.program);
+        state.load(sum.program());
 
         assert_eq!((state.preset, state.machine.memory.read(0)), (1, 1010));
 
+        // Picked for the first time, a machine comes with an example.
         state.pick(3);
 
         assert_eq!(state.machine.instruction_set, InstructionSet::lmc());
-        assert_eq!(state.machine.memory.read(0), 0);
-        assert_eq!(state.program_name, None);
+        assert_eq!(state.machine.memory.read(0), 901);
+        assert_eq!(state.program_name.as_deref(), Some("Countdown"));
 
         state.machine.memory.write(0, 902);
         state.machine.instruction_set.definitions[0].mnemonic = "PLUS".to_string();
         state.pick(1);
 
         assert_eq!(state.machine.memory.read(0), 1010);
-        assert_eq!(state.program_name.as_deref(), Some("sum"));
+        assert_eq!(state.program_name.as_deref(), Some("Sum of two cells"));
 
         state.pick(3);
 

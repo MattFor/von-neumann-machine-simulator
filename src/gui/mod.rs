@@ -1,4 +1,5 @@
 pub mod address_bus_view;
+pub mod assembly_view;
 pub mod console_view;
 pub mod control_unit_view;
 pub mod cpu_view;
@@ -9,6 +10,7 @@ pub mod instruction_set_view;
 pub mod memory_view;
 pub mod register_view;
 pub mod theme;
+pub mod trace_view;
 
 use std::ops::RangeInclusive;
 

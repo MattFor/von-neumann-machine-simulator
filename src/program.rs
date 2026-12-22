@@ -25,7 +25,7 @@ fn assembled(text: &str, set: &InstructionSet) -> anyhow::Result<(Vec<i32>, u16)
     })
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Program {
     pub name: String,
 
@@ -36,6 +36,10 @@ pub struct Program {
     // Absent in older files; those keep whatever set is loaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instruction_set: Option<InstructionSet>,
+
+    // The text it was assembled from, with its labels and comments, if there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 fn validate_program(program: &Program, set: &InstructionSet) -> anyhow::Result<()> {
@@ -111,88 +115,97 @@ fn validate_ram_program(program: &Program, set: &InstructionSet) -> anyhow::Resu
     Ok(())
 }
 
+// A bundled program: its title in the Example menu, the machine it is for, by its place in
+// InstructionSet::presets, and its file.
 pub struct Example {
-    pub name: &'static str,
-    pub preset: InstructionSet,
-    pub program: Program,
+    pub title: &'static str,
+    pub preset: usize,
+    file: &'static str,
+    text: &'static str,
 }
 
-pub fn examples() -> Vec<Example> {
-    fn example(
-        name: &'static str,
-        preset: InstructionSet,
-        mut program: Program,
+// By machine; the first of each is the one a machine opens with.
+pub const EXAMPLES: [Example; 19] = {
+    const fn example(
+        preset: usize,
+        title: &'static str,
+        file: &'static str,
+        text: &'static str,
     ) -> Example {
-        program
-            .instruction_set
-            .get_or_insert_with(|| preset.clone());
-
         Example {
-            name,
+            title,
             preset,
-            program,
+            file,
+            text,
         }
     }
 
-    vec![
-        example(
-            "Standard countdown",
-            InstructionSet::default(),
-            serde_json::from_str(include_str!("../assets/countdown.json"))
-                .expect("bundled Standard example is valid"),
-        ),
-        example(
-            "Johnny sum",
-            InstructionSet::johnny(),
-            Program::from_ram("sum", include_str!("../assets/sum.ram"))
-                .expect("bundled Johnny example is valid"),
-        ),
-        example(
-            "Bonsai increment",
-            InstructionSet::bonsai(),
-            serde_json::from_str(include_str!("../assets/bonsai.json"))
-                .expect("bundled Bonsai example is valid"),
-        ),
-        example(
-            "LMC echo",
-            InstructionSet::lmc(),
-            serde_json::from_str(include_str!("../assets/lmc-echo.json"))
-                .expect("bundled LMC example is valid"),
-        ),
-        example(
-            "MARIE echo",
-            InstructionSet::marie(),
-            serde_json::from_str(include_str!("../assets/marie-echo.json"))
-                .expect("bundled MARIE example is valid"),
-        ),
-        example(
-            "CARDIAC digits",
-            InstructionSet::cardiac(),
-            Program::from_asm(
-                "digits",
-                include_str!("../assets/cardiac-digits.asm"),
-                &InstructionSet::cardiac(),
+    macro_rules! bundled {
+        ($preset:expr, $title:expr, $folder:literal, $file:literal) => {
+            example(
+                $preset,
+                $title,
+                $file,
+                include_str!(concat!("../", $folder, "/", $file)),
             )
-            .expect("bundled CARDIAC example is valid"),
-        ),
-        example(
-            "SAP-1 count",
-            InstructionSet::sap1(),
-            Program::from_asm(
-                "count",
-                include_str!("../assets/sap1-count.asm"),
-                &InstructionSet::sap1(),
-            )
-            .expect("bundled SAP-1 example is valid"),
-        ),
+        };
+    }
+
+    [
+        bundled!(0, "Countdown", "assets", "countdown.json"),
+        bundled!(0, "Fibonacci numbers", "tests/programs", "standard-fibonacci.asm"),
+        bundled!(1, "Sum of two cells", "assets", "sum.ram"),
+        bundled!(1, "Multiply", "tests/programs", "johnny-multiply.asm"),
+        bundled!(2, "Sum of two cells", "tests/programs", "bonsai-add.asm"),
+        bundled!(2, "Increment", "assets", "bonsai.json"),
+        bundled!(3, "Countdown", "tests/programs", "lmc-countdown.asm"),
+        bundled!(3, "Echo", "assets", "lmc-echo.json"),
+        bundled!(3, "Add two numbers", "tests/programs", "lmc-add.asm"),
+        bundled!(3, "Larger of two numbers", "tests/programs", "lmc-max.asm"),
+        bundled!(3, "Multiply", "tests/programs", "lmc-multiply.asm"),
+        bundled!(3, "Divide", "tests/programs", "lmc-divide.asm"),
+        bundled!(4, "Sum from 1 to n", "tests/programs", "marie-sum.asm"),
+        bundled!(4, "Echo", "assets", "marie-echo.json"),
+        bundled!(4, "Subroutine", "tests/programs", "marie-subroutine.asm"),
+        bundled!(4, "Negative numbers", "tests/programs", "marie-negative.asm"),
+        bundled!(5, "Digits of a number", "assets", "cardiac-digits.asm"),
+        bundled!(6, "Count up and down", "assets", "sap1-count.asm"),
+        bundled!(6, "Multiply", "tests/programs", "sap1-multiply.asm"),
     ]
+};
+
+impl Example {
+    pub fn program(&self) -> Program {
+        let set = &InstructionSet::presets()[self.preset];
+        let mut program = Program::parse(Path::new(self.file), self.text, set)
+            .expect("the bundled examples are valid");
+
+        program.instruction_set.get_or_insert_with(|| set.clone());
+        program.name = self.title.to_string();
+
+        program
+    }
 }
 
 impl Program {
     // What the machine reads, so a fixed cell holds its word. Only its cells, as a load checks.
     pub fn from_machine(name: String, machine: &Machine) -> Self {
+        Self::from_cells(name, machine, |address| machine.read(address))
+    }
+
+    // As it was loaded or typed, without what running it changed.
+    pub fn from_original(name: String, machine: &Machine) -> Self {
+        let fixed = machine.instruction_set.format.fixed();
+
+        Self::from_cells(name, machine, |address| match fixed {
+            Some((cell, word)) if cell == address => word,
+            _ => machine.original.read(address),
+        })
+    }
+
+    fn from_cells(name: String, machine: &Machine, read: impl Fn(usize) -> i32) -> Self {
         let cells = machine.instruction_set.format.cells().min(MEMORY_SIZE);
-        let data: Vec<i32> = (0..cells).map(|address| machine.read(address)).collect();
+        let data: Vec<i32> = (0..cells).map(read).collect();
 
         let length = data
             .iter()
@@ -204,6 +217,7 @@ impl Program {
             entry_point: machine.entry_point,
             memory: data[..length].to_vec(),
             instruction_set: Some(machine.instruction_set.clone()),
+            source: None,
         }
     }
 
@@ -231,6 +245,7 @@ impl Program {
             entry_point: 0,
             memory,
             instruction_set: None,
+            source: None,
         })
     }
 
@@ -251,6 +266,8 @@ impl Program {
             entry_point,
             memory,
             instruction_set: None,
+            // Windows' line ends would show in the editor.
+            source: Some(text.replace("\r\n", "\n")),
         })
     }
 
@@ -269,22 +286,26 @@ impl Program {
     // `set`, .mas are MARIE's, everything else is JSON. `set` is the machine's it lands on, so a
     // file without a set of its own is checked against it.
     pub fn load(path: &Path, set: &InstructionSet) -> anyhow::Result<Self> {
-        let text = read_text(path)?;
+        Self::parse(path, &read_text(path)?, set)
+    }
+
+    // The text of a file, read as its name says.
+    fn parse(path: &Path, text: &str, set: &InstructionSet) -> anyhow::Result<Self> {
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
 
         let program: Self = if is_ram(path) {
-            Self::from_ram(&name, &text)?
+            Self::from_ram(&name, text)?
         } else if has_extension(path, "asm") {
-            Self::from_asm(&name, &text, set)?
+            Self::from_asm(&name, text, set)?
         } else if has_extension(path, "mas") {
             let marie = InstructionSet::marie();
 
             Self {
                 instruction_set: Some(marie.clone()),
-                ..Self::from_asm(&name, &text, &marie)?
+                ..Self::from_asm(&name, text, &marie)?
             }
         } else {
-            serde_json::from_str(&text)?
+            serde_json::from_str(text)?
         };
 
         if is_ram(path) {
@@ -336,19 +357,25 @@ impl Program {
                 own
             };
             validate_saved(self, set)?;
-            let text = disassemble(&self.memory, self.entry_point, set);
 
-            // Words or cells the format cannot hold would not load back.
-            let (memory, entry_point) = assembled(&text, set)?;
-            let format = &set.format;
+            // Its own text keeps the labels and comments, while it is still this program.
+            if let Some(source) = &self.source
+                && self.is_text(source, set)
+            {
+                source.clone()
+            } else {
+                let text = self.to_asm(set);
 
-            anyhow::ensure!(
-                (as_read(&memory, format), entry_point)
-                    == (as_read(&self.memory, format), self.entry_point),
-                "this program would not read back the same from an .asm file"
-            );
+                // Words or cells the format cannot hold would not load back.
+                assembled(&text, set)?;
 
-            text
+                anyhow::ensure!(
+                    self.is_text(&text, set),
+                    "this program would not read back the same from an .asm file"
+                );
+
+                text
+            }
         } else {
             validate_saved(self, own)?;
             serde_json::to_string_pretty(self)?
@@ -359,8 +386,26 @@ impl Program {
         Ok(())
     }
 
+    pub fn to_asm(&self, set: &InstructionSet) -> String {
+        disassemble(&self.memory, self.entry_point, set)
+    }
+
+    // The same words, start and set, whatever the name and text.
+    pub fn same(&self, other: &Self) -> bool {
+        (&self.memory, self.entry_point, &self.instruction_set)
+            == (&other.memory, other.entry_point, &other.instruction_set)
+    }
+
+    // Whether the text assembles to this program.
+    pub fn is_text(&self, text: &str, set: &InstructionSet) -> bool {
+        assemble(text, set).is_ok_and(|(memory, entry_point)| {
+            (as_read(&memory, &set.format), entry_point)
+                == (as_read(&self.memory, &set.format), self.entry_point)
+        })
+    }
+
     pub fn apply(&self, machine: &mut Machine) {
-        machine.memory.load(&self.memory);
+        machine.load(&self.memory);
         machine.entry_point = self.entry_point;
         machine.breakpoints.clear();
 
@@ -503,6 +548,7 @@ mod tests {
             entry_point: 0x12C,
             memory: vec![0x0105],
             instruction_set: Some(InstructionSet::default()),
+            source: None,
         };
         let path = temp_path("far-entry.asm");
 
@@ -526,6 +572,7 @@ mod tests {
             entry_point: 0,
             memory,
             instruction_set: Some(InstructionSet::sap1()),
+            source: None,
         };
         let [json, asm] = ["json", "asm"].map(|extension| temp_path(&format!("long.{extension}")));
 
@@ -624,6 +671,7 @@ mod tests {
             entry_point: 2,
             memory: vec![1010],
             instruction_set: Some(InstructionSet::johnny()),
+            source: None,
         };
 
         let error = program.save(&path).unwrap_err();
@@ -643,6 +691,7 @@ mod tests {
             entry_point: 0,
             memory: vec![5, -5],
             instruction_set: Some(set),
+            source: None,
         };
 
         let save_error = program.save(&path).unwrap_err().to_string();
@@ -784,7 +833,7 @@ mod tests {
         let program = Program::load(&path, &machine.instruction_set).unwrap();
         fs::remove_file(&path).unwrap();
 
-        assert!(text.starts_with("TAKE 10\nADD 11\nSAVE 12\nHLT 0\n"));
+        assert!(text.starts_with("TAKE 10\nADD 11\nSAVE 12\nHLT\n"));
         assert!(text.ends_with("NOP 7\nEND 2\n"));
         assert_eq!(program.memory, saved.memory);
         assert_eq!(program.entry_point, 2);
@@ -800,6 +849,7 @@ mod tests {
             entry_point: 0,
             memory: vec![901, -5],
             instruction_set: Some(set.clone()),
+            source: None,
         };
 
         saved.save(&path).unwrap();
@@ -825,7 +875,7 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         let program = Program::load(&path, &InstructionSet::lmc()).unwrap();
 
-        assert!(text.starts_with("Input 0\nOutput 0\nHalt 0\nDEC -23\n"));
+        assert!(text.starts_with("Input\nOutput\nHalt\nDEC -23\n"));
         assert_eq!(program.memory, [0x5000, 0x6000, 0x7000, 0xFFE9]);
         assert_eq!(program.instruction_set, Some(InstructionSet::marie()));
 

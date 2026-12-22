@@ -4,6 +4,19 @@ pub struct Memory {
     data: Vec<i32>,
 }
 
+// clone_from copies into the cells that are there already.
+impl Clone for Memory {
+    fn clone(&self) -> Self {
+        Self {
+            data: self.data.clone(),
+        }
+    }
+
+    fn clone_from(&mut self, other: &Self) {
+        self.data.clone_from(&other.data);
+    }
+}
+
 impl Memory {
     pub fn new() -> Self {
         Self {

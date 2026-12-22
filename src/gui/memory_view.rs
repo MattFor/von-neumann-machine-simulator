@@ -7,6 +7,11 @@ const HIGHLIGHT_DARK: egui::Color32 = egui::Color32::from_rgb(55, 30, 0);
 const HIGHLIGHT_LIGHT: egui::Color32 = egui::Color32::from_rgb(255, 225, 170);
 const ADDRESS_BUS_DARK: egui::Color32 = egui::Color32::from_rgb(14, 52, 48);
 const ADDRESS_BUS_LIGHT: egui::Color32 = egui::Color32::from_rgb(202, 237, 230);
+// The row of the next instruction.
+pub fn highlight(dark: bool) -> egui::Color32 {
+    if dark { HIGHLIGHT_DARK } else { HIGHLIGHT_LIGHT }
+}
+
 const SCROLL_TO: &str = "memory_scroll_to";
 
 pub fn scroll_to(ui: &Ui, address: usize) {
@@ -265,8 +270,9 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
                             let definition = &set.definitions[index];
 
                             combo_response.on_hover_text(format!(
-                                "{}\n{}",
+                                "{}\n{}\n{}",
                                 definition.mnemonic,
+                                machine.effect(set.format.fetched(cell)),
                                 definition.opcode.description()
                             ));
                         }
@@ -298,7 +304,11 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
                                 )
                             })
                             .inner
-                            .on_hover_text(machine.describe(set.format.fetched(cell)))
+                            .on_hover_text(format!(
+                                "{}\n{}",
+                                machine.describe(set.format.fetched(cell)),
+                                machine.effect(set.format.fetched(cell))
+                            ))
                             .on_disabled_hover_text(&locked)
                             .changed();
 

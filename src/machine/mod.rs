@@ -1,3 +1,4 @@
+mod effect;
 mod executor;
 mod format;
 mod instructions;
@@ -21,7 +22,7 @@ const OUTPUT_LIMIT: usize = 16 * 1024;
 // More micro steps than this in one instruction means its micro program loops.
 const MICRO_LIMIT: usize = 1000;
 
-// How many steps Back can undo.
+// How many steps Back can undo, and how many instructions the trace keeps.
 const HISTORY_LIMIT: usize = 4096;
 
 // The micro steps that put a new word on the data bus.
@@ -36,9 +37,10 @@ const TO_DB: [MicroOp; 6] = [
 
 // What a step changed besides the registers, so that Back can put it back.
 enum Change {
-    Cell(usize, i32), // a memory cell and the word it held
-    Input(i32),       // a value IN took from the queue
-    Output(String),   // the console before the limit cut it short
+    Cell(usize, i32, i32), // a memory cell, the word it held and the one it got
+    Input(i32),            // a value IN took from the queue
+    Output(String),        // the console before the limit cut it short
+    Printed(String),       // what it printed, for the trace; Back cuts the console by length
 }
 
 // The machine before a step, apart from the changes it logs.
@@ -54,8 +56,22 @@ struct Undo {
     bus_cell: Option<u16>,
     ir_cell: Option<u16>,
     output: usize,
+    instructions: u64,
     recorded: bool,
+    by_hand: bool,
+    // The step finished an instruction, which has a row in the trace.
+    traced: bool,
     changes: Vec<Change>,
+}
+
+// One finished instruction, a row of the trace table.
+pub struct Traced {
+    pub number: u64,       // counted from Reset
+    pub cell: Option<u16>, // where it was read; None for a word from no cell
+    pub word: i32,
+    pub acc: i32,                // after it ran
+    pub written: Vec<(u16, i32)>, // cells and their new words
+    pub printed: String,
 }
 
 // Why Machine::run ended.
@@ -126,6 +142,9 @@ pub struct Machine {
     pub previous: Registers, // registers before the last step
     pub memory: Memory,
 
+    // The program as it was loaded or typed, without what running it changed.
+    pub original: Memory,
+
     pub instruction_set: InstructionSet,
 
     pub entry_point: u16,
@@ -155,9 +174,18 @@ pub struct Machine {
     pub input: VecDeque<i32>,
     pub output: String,
 
-    // The steps Back can undo, oldest first, and what the current one has changed so far.
+    // Finished since Reset, and the last ones of them, oldest first.
+    pub instructions: u64,
+    pub trace: VecDeque<Traced>,
+
+    // The steps Back can undo, oldest first, what the current one has changed so far, and
+    // whether it finished an instruction.
     history: VecDeque<Undo>,
     changes: Vec<Change>,
+    finished: bool,
+
+    // Off for runs nobody steps back through or reads the trace of.
+    pub keeps_history: bool,
 }
 
 impl Machine {
@@ -166,6 +194,7 @@ impl Machine {
             cpu: Registers::new(),
             previous: Registers::new(),
             memory: Memory::new(),
+            original: Memory::new(),
 
             instruction_set: InstructionSet::default(),
 
@@ -190,8 +219,14 @@ impl Machine {
             input: VecDeque::new(),
             output: String::new(),
 
+            instructions: 0,
+            trace: VecDeque::new(),
+
             history: VecDeque::new(),
             changes: Vec::new(),
+            finished: false,
+
+            keeps_history: true,
         }
     }
 
@@ -215,6 +250,20 @@ impl Machine {
         self.input.clear();
         self.output.clear();
         self.history.clear();
+
+        self.instructions = 0;
+        self.trace.clear();
+    }
+
+    // Reset, with the cells the run changed back to the words they were loaded or typed with.
+    pub fn restart(&mut self) {
+        self.memory.clone_from(&self.original);
+        self.reset();
+    }
+
+    pub fn load(&mut self, words: &[i32]) {
+        self.memory.load(words);
+        self.original.load(words);
     }
 
     // The entry point into the format's cells, for when they shrink under it. The PC is left
@@ -225,6 +274,7 @@ impl Machine {
 
     pub fn clear(&mut self) {
         self.memory.reset();
+        self.original.reset();
         self.entry_point = 0;
         self.breakpoints.clear();
 
@@ -235,6 +285,7 @@ impl Machine {
     pub fn edit(&mut self, address: usize, word: i32) {
         if !self.is_fixed(address) {
             self.memory.write(address, word);
+            self.original.write(address, word);
             self.history.clear();
         }
     }
@@ -275,13 +326,23 @@ impl Machine {
             bus_cell: self.bus_cell,
             ir_cell: self.ir_cell,
             output: self.output.len(),
+            instructions: self.instructions,
             recorded: false,
+            by_hand: false,
+            traced: false,
             changes: Vec::new(),
         }
     }
 
     fn keep(&mut self, mut undo: Undo) {
         undo.changes = std::mem::take(&mut self.changes);
+        let finished = std::mem::take(&mut self.finished);
+
+        self.instructions += u64::from(finished);
+
+        if !self.keeps_history {
+            return;
+        }
 
         // A step that changed nothing, like Step while IN waits, is not worth a Back.
         let same = (undo.cpu, undo.halted, undo.waiting, undo.executing, undo.mc, undo.past_end)
@@ -293,11 +354,54 @@ impl Machine {
             return;
         }
 
+        if finished {
+            undo.traced = true;
+            self.log(&undo);
+        }
+
         if self.history.len() == HISTORY_LIMIT {
             self.history.pop_front();
         }
 
         self.history.push_back(undo);
+    }
+
+    // The instruction `last` finished, with what its earlier micro steps changed.
+    fn log(&mut self, last: &Undo) {
+        let begun = self
+            .history
+            .iter()
+            .rposition(|undo| undo.traced)
+            .map_or(0, |index| index + 1);
+        let mut written = Vec::new();
+        let mut printed = String::new();
+
+        for change in self
+            .history
+            .range(begun..)
+            .chain([last])
+            .filter(|undo| !undo.by_hand)
+            .flat_map(|undo| &undo.changes)
+        {
+            match change {
+                Change::Cell(address, _, word) => written.push((*address as u16, *word)),
+                Change::Printed(text) => printed.push_str(text),
+                Change::Input(_) | Change::Output(_) => {}
+            }
+        }
+
+        if self.trace.len() == HISTORY_LIMIT {
+            self.trace.pop_front();
+        }
+
+        self.trace.push_back(Traced {
+            number: self.instructions,
+            cell: self.ir_cell,
+            word: self.cpu.ir as i32,
+            acc: self.cpu.acc,
+            written,
+            printed,
+        });
     }
 
     // Undoes the last step, micro step or micro step by hand; false if there is none.
@@ -308,9 +412,10 @@ impl Machine {
 
         for change in undo.changes.into_iter().rev() {
             match change {
-                Change::Cell(address, word) => self.memory.write(address, word),
+                Change::Cell(address, word, _) => self.memory.write(address, word),
                 Change::Input(value) => self.input.push_front(value),
                 Change::Output(text) => self.output = text,
+                Change::Printed(_) => {}
             }
         }
 
@@ -322,6 +427,12 @@ impl Machine {
         {
             steps.pop();
         }
+
+        if undo.traced {
+            self.trace.pop_back();
+        }
+
+        self.instructions = undo.instructions;
 
         self.cpu = undo.cpu;
         self.previous = undo.previous;
@@ -446,13 +557,15 @@ impl Machine {
 
         let address = self.address(self.cpu.mar as i32);
         self.cpu.mar = address;
-        self.changes
-            .push(Change::Cell(address as usize, self.memory.read(address as usize)));
+
+        let old = self.memory.read(address as usize);
+        self.changes.push(Change::Cell(address as usize, old, value));
         self.memory.write(address as usize, value);
     }
 
     pub fn print(&mut self, text: &str) {
         self.output.push_str(text);
+        self.changes.push(Change::Printed(text.to_string()));
 
         if self.output.len() > OUTPUT_LIMIT {
             self.changes.push(Change::Output(self.output.clone()));
@@ -479,10 +592,15 @@ impl Machine {
             .copied()
             .unwrap_or(MicroOp::McZero);
 
+        let executing = self.executing;
+
         self.waiting = false;
         self.last_op = Some(op);
 
         execute(self, op);
+
+        // A fetch that halts, or ends without ins->mc, ran no instruction.
+        self.finished = executing && (self.halted || !self.executing);
 
         if !self.waiting && !matches!(op, MicroOp::InsToMc | MicroOp::McZero) {
             self.mc += 1;
@@ -503,6 +621,7 @@ impl Machine {
     // A micro step fired by hand; it does not move the control unit on.
     pub fn manual(&mut self, op: MicroOp) {
         let mut undo = self.save();
+        undo.by_hand = true;
         self.previous = self.cpu;
         self.last_op = Some(op);
 
@@ -534,6 +653,7 @@ impl Machine {
         if !ended {
             self.print("error: the instruction never ends\n");
             self.halted = true;
+            self.finished = self.executing;
         }
 
         self.keep(undo);
@@ -553,9 +673,10 @@ impl Machine {
 
             let stays = self.instruction_set.format.stop_when_pc_stays && self.cpu.pc == pc;
             // Before the instruction in the cell runs, also when the fetch moves the PC first.
-            let breakpoint = self
-                .next_fetch()
-                .is_some_and(|cell| self.breakpoints.contains(&cell));
+            let breakpoint = !self.breakpoints.is_empty()
+                && self
+                    .next_fetch()
+                    .is_some_and(|cell| self.breakpoints.contains(&cell));
 
             // Checked after the step, so running from a breakpoint moves past it.
             if !self.halted && !self.waiting && (stays || breakpoint) {
@@ -567,24 +688,22 @@ impl Machine {
     }
 
     // Runs to a halt, to `limit` instructions or to an IN with no input left. `done` sees every
-    // step that finished, with the cell its fetch read and the text that cell had before it ran;
+    // step that finished, with the cell its fetch read and the word that cell had before it ran;
     // no cell for a fetch that halted first.
     pub fn run(
         &mut self,
         limit: usize,
-        mut done: impl FnMut(&mut Self, Option<u16>, &str),
+        mut done: impl FnMut(&mut Self, Option<(u16, i32)>),
     ) -> Stop {
         for _ in 0..limit {
-            let cell = self.next_fetch();
-            let instruction =
-                cell.map_or_else(String::new, |cell| self.describe(self.word_at(cell)));
+            let read = self.next_fetch().map(|cell| (cell, self.word_at(cell)));
             let stopped = self.run_steps(1);
 
             if self.waiting {
                 return Stop::NoInput;
             }
 
-            done(self, cell, &instruction);
+            done(self, read);
 
             if self.halted || stopped {
                 return Stop::Halted;
@@ -741,6 +860,27 @@ impl Machine {
 
     pub fn current_instruction(&self) -> String {
         self.describe(self.next_word())
+    }
+
+    // What the word does as an instruction: "ACC = ACC + mem[0A]".
+    pub fn effect(&self, raw: i32) -> String {
+        let set = &self.instruction_set;
+        let (code, operand) = set.split(raw);
+
+        effect::effect(set, set.steps_for(code, operand), Some(operand))
+    }
+
+    // As a line of a program: "ADD 0A", or "HALT" where the operand does nothing.
+    pub fn instruction(&self, raw: i32) -> String {
+        let set = &self.instruction_set;
+        let (code, operand) = set.split(raw);
+        let mnemonic = set.mnemonic_for(code, operand);
+
+        if set.uses_operand(code, operand) {
+            format!("{mnemonic} {}", set.format.operand_text(operand))
+        } else {
+            mnemonic
+        }
     }
 
     pub fn describe(&self, raw: i32) -> String {
@@ -1170,7 +1310,7 @@ mod tests {
         assert_eq!(machine.steps(), [PcToAb, RamToDb, DbToIns, PcInc]);
         assert_eq!((machine.cpu.pc, machine.cpu.ir), (1, 0x0a00));
         assert_eq!((machine.executing, machine.mc), (false, 0));
-        assert!(matches!(machine.run(50, |_, _, _| {}), super::Stop::StepLimit));
+        assert!(matches!(machine.run(50, |_, _| {}), super::Stop::StepLimit));
         assert!(!machine.halted && machine.output.is_empty());
 
         while machine.back() {}
@@ -1187,7 +1327,7 @@ mod tests {
         machine.step();
 
         assert_eq!((machine.cpu.pc, machine.halted), (1, false));
-        assert!(matches!(machine.run(10, |_, _, _| {}), super::Stop::StepLimit));
+        assert!(matches!(machine.run(10, |_, _| {}), super::Stop::StepLimit));
         assert_eq!(machine.cpu.pc, 11);
 
         while machine.back() {}
@@ -1199,7 +1339,7 @@ mod tests {
             let mut machine = fetching(fetch, &[word(255, 0)]);
             machine.step();
 
-            assert!(matches!(machine.run(10, |_, _, _| {}), super::Stop::StepLimit));
+            assert!(matches!(machine.run(10, |_, _| {}), super::Stop::StepLimit));
             assert_eq!((machine.cpu.pc, machine.halted), (0, false));
             assert!(!machine.can_go_back());
         }
@@ -1214,7 +1354,7 @@ mod tests {
 
         assert!(machine.halted);
         assert_eq!((machine.mc, machine.executing, machine.cpu.ir), (4, false, 0x0a00));
-        assert!(matches!(machine.run(10, |_, _, _| {}), super::Stop::Halted));
+        assert!(matches!(machine.run(10, |_, _| {}), super::Stop::Halted));
         assert!(machine.back());
         assert!(!machine.halted);
         assert_eq!((machine.mc, machine.cpu.ir), (0, 0));
@@ -1391,7 +1531,7 @@ mod tests {
         machine.memory.write(0x011, 0x6000);
         machine.memory.write(0x012, 0xC010);
 
-        assert!(matches!(machine.run(20, |_, _, _| {}), super::Stop::Halted));
+        assert!(matches!(machine.run(20, |_, _| {}), super::Stop::Halted));
         assert!(machine.output.is_empty());
 
         // A fetch that moves the PC on first runs OUT in the last cell once.
@@ -1400,7 +1540,7 @@ mod tests {
         machine.instruction_set.definitions.retain(|definition| definition.code != 10);
         machine.instruction_set.definitions.push(custom(10, "OUT", vec![Output, McZero]));
         machine.cpu.pc = 254;
-        machine.run(5, |_, _, _| {});
+        machine.run(5, |_, _| {});
 
         assert_eq!((machine.halted, machine.output.as_str()), (true, "0\n"));
 
@@ -1476,7 +1616,7 @@ mod tests {
     fn run_halts_on_the_last_cell_after_an_instruction_that_moves_past_it() {
         let mut machine = last_cell(InstructionSet::default(), word(10, 0));
 
-        let stop = machine.run(10, |_, _, _| {});
+        let stop = machine.run(10, |_, _| {});
 
         assert!(matches!(stop, Stop::Halted) && machine.halted);
         assert_eq!((machine.cpu.pc, machine.output.as_str()), (255, "0\n"));
@@ -1578,6 +1718,7 @@ mod tests {
                     entry_point: 0,
                     memory: vec![0],
                     instruction_set: None,
+                    source: None,
                 }
                 .apply(machine)
             },
@@ -1623,39 +1764,50 @@ mod tests {
     }
 
     #[test]
-    fn every_bundled_example_runs_with_its_preset() {
-        for example in crate::program::examples() {
-            let mut machine = Machine::new();
-            assert_eq!(
-                example.program.instruction_set.as_ref().unwrap().name,
-                example.preset.name,
-                "{} did not carry its instruction set",
-                example.name
-            );
-            example.program.apply(&mut machine);
+    fn every_bundled_example_runs_on_its_machine() {
+        use crate::program::EXAMPLES;
 
-            if example.name == "LMC echo" || example.name == "MARIE echo" {
-                machine.push_input(42);
+        let presets = InstructionSet::presets();
+
+        // What each prints for its input, and a cell it leaves a result in.
+        for (example, (preset, title, input, output, cell)) in EXAMPLES.iter().zip([
+            (0, "Countdown", &[][..], "5\n4\n3\n2\n1\n", None),
+            (0, "Fibonacci numbers", &[6], "0\n1\n1\n2\n3\n5\n", None),
+            (1, "Sum of two cells", &[], "", Some((12, 12))),
+            (1, "Multiply", &[], "", Some((12, 42))),
+            (2, "Sum of two cells", &[], "", Some((6, 7))),
+            (2, "Increment", &[], "", Some((5, 5))),
+            (3, "Countdown", &[2], "2\n1\n0\n", None),
+            (3, "Echo", &[42], "42\n", None),
+            (3, "Add two numbers", &[12, 30], "42\n", None),
+            (3, "Larger of two numbers", &[3, 8], "8\n", None),
+            (3, "Multiply", &[6, 7], "42\n", None),
+            (3, "Divide", &[17, 5], "3\n2\n", None),
+            (4, "Sum from 1 to n", &[10], "55\n", None),
+            (4, "Echo", &[42], "42\n", None),
+            (4, "Subroutine", &[21], "42\n84\n", None),
+            (4, "Negative numbers", &[], "-7\n-2\n-9\n", None),
+            (5, "Digits of a number", &[], "4\n7\n2\n", None),
+            (6, "Count up and down", &[], "0\n51\n102\n153\n204\n255\n255\n204\n153\n102\n51\n0\n", None),
+            (6, "Multiply", &[], "42\n", None),
+        ]) {
+            let mut machine = Machine::new();
+            example.program().apply(&mut machine);
+
+            assert_eq!((example.preset, example.title), (preset, title));
+            assert_eq!(machine.instruction_set, presets[preset], "{title}");
+
+            for &value in input {
+                machine.push_input(value);
             }
 
-            machine.run_steps(100);
+            machine.run_steps(500);
 
-            assert!(machine.halted, "{} did not halt", example.name);
-            let expected = match example.name {
-                "Standard countdown" => "5\n4\n3\n2\n1\n",
-                "LMC echo" | "MARIE echo" => "42\n",
-                "CARDIAC digits" => "4\n7\n2\n",
-                "SAP-1 count" => "0\n51\n102\n153\n204\n255\n255\n204\n153\n102\n51\n0\n",
-                "Johnny sum" | "Bonsai increment" => "",
-                name => panic!("unexpected example {name}"),
-            };
+            assert!(machine.halted, "{title} did not halt");
+            assert_eq!(machine.output, output, "{title}");
 
-            assert_eq!(machine.output, expected, "{}", example.name);
-
-            match example.name {
-                "Johnny sum" => assert_eq!(machine.memory.read(12), 12),
-                "Bonsai increment" => assert_eq!(machine.memory.read(5), 5),
-                _ => {}
+            if let Some((cell, value)) = cell {
+                assert_eq!(machine.memory.read(cell), value, "{title}");
             }
         }
     }
@@ -2249,7 +2401,7 @@ mod tests {
 
         let mut machine = moving_first(&twice, &program);
         let mut cells = Vec::new();
-        machine.run(5, |_, cell, _| cells.push(cell));
+        machine.run(5, |_, read| cells.push(read.map(|(cell, _)| cell)));
 
         assert_eq!(cells, [Some(2), Some(4), Some(6)]);
 
@@ -2449,9 +2601,9 @@ mod tests {
         machine.cpu.pc = 254;
         let mut seen = Vec::new();
 
-        machine.run(5, |_, cell, text| seen.push((cell, text.to_string())));
+        machine.run(5, |_, read| seen.push(read));
 
-        assert_eq!(seen, [(Some(255), "0A.00  OUT 00".to_string()), (None, String::new())]);
+        assert_eq!(seen, [Some((255, word(10, 0))), None]);
         assert!(machine.halted);
     }
 
@@ -2652,6 +2804,114 @@ mod tests {
         machine.run_steps(1);
 
         assert_eq!(machine.cpu.acc, 5);
+    }
+
+    // A row of the trace: number, cell, word, ACC, what was written and what was printed.
+    type Row<'a> = (u64, Option<u16>, i32, i32, Vec<(u16, i32)>, &'a str);
+
+    fn rows(machine: &Machine) -> Vec<Row<'_>> {
+        machine
+            .trace
+            .iter()
+            .map(|row| {
+                let written = row.written.clone();
+
+                (row.number, row.cell, row.word, row.acc, written, row.printed.as_str())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_trace_has_a_row_for_every_instruction_however_it_was_stepped() {
+        // INC 05, OUT, HALT.
+        let program = [word(11, 5), word(10, 0), word(255, 0), 0, 0, 7];
+        let expected = [
+            (1, Some(0), word(11, 5), 8, vec![(5, 8)], ""),
+            (2, Some(1), word(10, 0), 8, vec![], "8\n"),
+            (3, Some(2), word(255, 0), 8, vec![], ""),
+        ];
+
+        let mut whole = machine_with(&program);
+        whole.run_steps(10);
+
+        // Micro steps, with one by hand and one taken back and redone on the way.
+        let mut micro = machine_with(&program);
+        while !micro.halted {
+            micro.micro_step();
+            micro.manual(MicroOp::DbToRam);
+            micro.back();
+            micro.back();
+            micro.micro_step();
+        }
+
+        for machine in [&whole, &micro] {
+            assert_eq!(rows(machine), expected);
+            assert_eq!(machine.instructions, 3);
+        }
+
+        // Back takes the rows back, and an edit by hand keeps them.
+        whole.back();
+        assert_eq!((rows(&whole).len(), whole.instructions), (2, 2));
+        whole.edit(9, 1);
+        assert_eq!(rows(&whole).len(), 2);
+        whole.reset();
+        assert_eq!((rows(&whole).len(), whole.instructions), (0, 0));
+    }
+
+    #[test]
+    fn waiting_input_and_a_fetch_that_halts_are_no_instructions() {
+        let mut machine = machine_with(&[word(9, 0), word(255, 0)]);
+        machine.step();
+        machine.step();
+        assert_eq!((machine.waiting, machine.instructions), (true, 0));
+
+        machine.push_input(5);
+        machine.step();
+        assert_eq!(rows(&machine), [(1, Some(0), word(9, 0), 5, vec![], "")]);
+
+        // OUT in the last cell halts past it, and the fetch after it reads nothing.
+        let mut machine = machine_with(&[]);
+        machine.instruction_set.format.pc_overflow = PcOverflow::Halt;
+        machine.memory.write(255, word(10, 0));
+        machine.cpu.pc = 255;
+        machine.run_steps(5);
+        assert_eq!((machine.halted, machine.instructions), (true, 1));
+    }
+
+    #[test]
+    fn a_run_without_history_counts_the_same_instructions() {
+        let program = [word(11, 5), word(7, 0)];
+        let (mut kept, mut plain) = (machine_with(&program), machine_with(&program));
+        plain.keeps_history = false;
+
+        kept.run_steps(100);
+        plain.run_steps(100);
+
+        assert_eq!((plain.instructions, plain.cpu.acc), (100, 50));
+        assert_eq!((kept.instructions, kept.cpu.acc), (100, 50));
+        assert!(!plain.can_go_back() && plain.trace.is_empty());
+    }
+
+    // The countdown ends with 0 in its counter, so after Reset it had nothing to count.
+    #[test]
+    fn restart_puts_back_the_program_and_reset_keeps_what_it_changed() {
+        let mut machine = Machine::new();
+        // INC 05, HALT.
+        machine.load(&[word(11, 5), word(255, 0), 0, 0, 0, 7]);
+        machine.edit(5, 3);
+        machine.run_steps(10);
+        assert_eq!((machine.halted, machine.read(5)), (true, 4));
+
+        machine.reset();
+        assert_eq!((machine.halted, machine.read(5)), (false, 4));
+
+        // Cells typed by hand are part of the program.
+        machine.restart();
+        assert_eq!(machine.read(5), 3);
+
+        machine.clear();
+        machine.restart();
+        assert_eq!((machine.read(0), machine.read(5)), (0, 0));
     }
 
     #[test]

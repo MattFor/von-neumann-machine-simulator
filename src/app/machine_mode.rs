@@ -1,6 +1,9 @@
-use super::{controls, gui_state::AppState};
+use super::{
+    controls, exercise_mode,
+    gui_state::{AppState, UiMode},
+};
 use crate::gui::{
-    address_bus_view, console_view, control_unit_view, cpu_view, data_bus_view, memory_view,
+    address_bus_view, assembly_view, console_view, control_unit_view, cpu_view, data_bus_view, memory_view,
     register_view,
 };
 use egui::{Rect, Ui, pos2};
@@ -43,8 +46,10 @@ fn scrolling(ui: &mut Ui, rect: egui::Rect, id: &str, add: impl FnOnce(&mut Ui))
 
 pub fn show(ui: &mut Ui, state: &mut AppState) {
     controls::show(ui, state);
+    exercise_mode::task_line(ui, state);
 
     let advanced = state.advanced;
+    let assembly = state.mode == UiMode::Assembly;
 
     ui.add_space(4.0);
 
@@ -67,7 +72,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     // The simple view is always the memory next to the registers.
     let [memory, registers, control_unit, cpu] = if advanced {
         [
-            state.show_memory,
+            state.show_memory || assembly,
             state.show_registers,
             state.show_control_unit,
             state.show_cpu,
@@ -108,7 +113,11 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
 
     if let Some(rect) = memory {
         panel(ui, rect, |ui| {
-            memory_view::show(ui, &mut state.machine, advanced);
+            if !assembly {
+                memory_view::show(ui, &mut state.machine, advanced);
+            } else if assembly_view::show(ui, &mut state.machine, &mut state.source, state.preset) {
+                state.assemble();
+            }
         });
     }
 
@@ -347,6 +356,17 @@ mod tests {
                 draw(&mut state, show);
             }
 
+            state.mode = UiMode::Assembly;
+            state.exercises.started = true;
+            draw(&mut state, show);
+            state.source.text.push_str("\nnonsense ; here");
+            draw(&mut state, show);
+            state.source.text.clear();
+            draw(&mut state, show);
+            state.exercises.started = false;
+            state.mode = UiMode::Machine;
+
+            draw(&mut state, super::super::exercise_mode::show);
             draw(&mut state, super::super::instruction_mode::show);
             draw(&mut state, |ui, state| crate::gui::guide_view::show(ui, &state.machine));
         }

@@ -1,15 +1,16 @@
-use egui::{Key, KeyboardShortcut, Modifiers, Ui};
-use std::time::Instant;
+use egui::containers::menu::{MenuButton, MenuConfig};
+use egui::{Key, KeyboardShortcut, Modifiers, PopupCloseBehavior, Ui};
 
-use super::gui_state::{AppState, MAX_SPEED, MIN_SPEED, PRESETS, preset_of};
+use super::gui_state::{AppState, MAX_SPEED, MIN_SPEED, PRESETS};
 use crate::gui::action;
-use crate::program::examples;
+use crate::program::EXAMPLES;
 
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const RUN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F5);
 const STEP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F10);
 const BACK: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F9);
+const RESTART: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F6);
 const RESET: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::R);
 
 pub fn show(ui: &mut Ui, state: &mut AppState) {
@@ -17,7 +18,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         if action(
             ui,
             true,
-            "\u{1F4C2} Open Program",
+            "Open",
             "Open a program file, a Johnny .ram file, an .asm text file in the loaded instruction set, \
              or a MARIE .mas file",
             OPEN,
@@ -28,7 +29,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         if action(
             ui,
             true,
-            "\u{1F4BE} Save Program",
+            "Save",
             "Save the memory and the instruction set to a file; name it .ram for a Johnny file, .asm \
              for text or .mas for MARIE",
             SAVE,
@@ -37,16 +38,21 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         }
 
         ui.menu_button("Example", |ui| {
-            for example in examples() {
-                let machine = preset_of(&example.preset).map_or("its", |preset| PRESETS[preset].0);
-
-                if ui
-                    .button(example.name)
-                    .on_hover_text(format!("Load this program on the {machine} machine"))
-                    .clicked()
-                {
-                    state.load(example.program);
-                }
+            for (preset, (machine, _)) in PRESETS.into_iter().enumerate() {
+                ui.menu_button(machine, |ui| {
+                    for example in EXAMPLES.iter().filter(|example| example.preset == preset) {
+                        if ui
+                            .button(example.title)
+                            .on_hover_text(format!(
+                                "Load this program on the {machine} machine, in place of the one \
+                                 there"
+                            ))
+                            .clicked()
+                        {
+                            state.load(example.program());
+                        }
+                    }
+                });
             }
         })
         .response
@@ -54,17 +60,19 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
 
         ui.separator();
 
-        let halted = state.halted();
+        let halted = state.machine.halted;
 
         let (label, hint) = if state.running {
             ("\u{23F8} Pause", "Pause the running program")
         } else {
-            ("\u{25B6} Run", "Run the program at the chosen speed")
+            (
+                "\u{25B6} Run",
+                "Run the program at the chosen speed. One that has halted starts over",
+            )
         };
 
-        if action(ui, !halted, label, hint, RUN) {
-            state.last_tick = Instant::now();
-            state.running = !state.running;
+        if action(ui, true, label, hint, RUN) {
+            state.run_or_pause();
         }
 
         if action(
@@ -91,43 +99,66 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         if action(
             ui,
             true,
+            "\u{21BB} Restart",
+            "Start over: the memory as it was loaded or typed, and Reset",
+            RESTART,
+        ) {
+            state.restart();
+        }
+
+        if action(
+            ui,
+            true,
             "\u{27F2} Reset",
-            "Put the registers and the console back to the start; memory is kept",
+            "Put the registers and the console back to the start; the memory stays as the \
+             program left it",
             RESET,
         ) {
             state.reset();
         }
 
         // A menu, so that wiping the whole memory takes a second click.
-        ui.menu_button("\u{1F5D1} Clear", |ui| {
-            if ui.button("Erase all memory").clicked() {
+        ui.menu_button("Clear", |ui| {
+            if ui
+                .button("Erase all memory")
+                .on_hover_text("The program and its text are gone; save them first to keep them")
+                .clicked()
+            {
                 state.clear();
             }
         })
         .response
         .on_hover_text("Erase the whole memory");
 
-        // The slider does not wrap by itself, and overflowing would widen the whole page.
-        if ui.max_rect().right() - ui.cursor().left() < 240.0 {
+        // The slider does not wrap by itself, and overflowing would widen the whole page. It is
+        // short enough to share the row in the smallest window, also beside Pause.
+        let mut room = ui.max_rect().right() - ui.cursor().left();
+
+        if room < 200.0 {
             ui.end_row();
-        } else {
+            room = ui.available_width();
+        } else if room > 240.0 {
             ui.separator();
         }
 
         ui.label("Speed");
+        ui.spacing_mut().slider_width = (room - 150.0).clamp(64.0, 120.0);
 
         ui.add(
             egui::Slider::new(&mut state.speed, MIN_SPEED..=MAX_SPEED)
                 .logarithmic(true)
-                .suffix(" ips"),
+                .suffix("/s"),
         )
         .on_hover_text("Instructions per second while running");
+    });
+}
 
-        // On the speed's row when it fits, so the smallest window keeps room for the cards.
-        if state.advanced {
-            ui.separator();
-            ui.label("Views:");
-
+// Which cards the advanced view shows, the zoom and the theme.
+pub fn view_menu(ui: &mut Ui, state: &mut AppState) {
+    // Open until a click outside, as several cards are often switched in a row.
+    MenuButton::new("View")
+        .config(MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside))
+        .ui(ui, |ui| {
             for (shown, label, hint) in [
                 (
                     &mut state.show_memory,
@@ -137,7 +168,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
                 (
                     &mut state.show_registers,
                     "Registers",
-                    "The registers and the instruction that comes next",
+                    "The registers, the instruction that comes next and the trace",
                 ),
                 (
                     &mut state.show_control_unit,
@@ -155,8 +186,16 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
                     "What the program prints, and the numbers it reads",
                 ),
             ] {
-                ui.checkbox(shown, label).on_hover_text(hint);
+                ui.add_enabled(state.advanced, egui::Checkbox::new(shown, label))
+                    .on_hover_text(hint)
+                    .on_disabled_hover_text("The simple view is always the same; press Advanced");
             }
-        }
-    });
+
+            ui.separator();
+            egui::gui_zoom::zoom_menu_buttons(ui);
+            ui.separator();
+            egui::widgets::global_theme_preference_buttons(ui);
+        })
+        .0
+        .on_hover_text("The cards of the advanced view, the zoom and the theme");
 }
