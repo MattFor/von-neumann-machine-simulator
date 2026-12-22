@@ -80,7 +80,8 @@ pub struct Exercises {
     pub solved: HashSet<usize>,
     // Started: its task stays above the machine.
     pub started: bool,
-    pub results: Option<Vec<Result<u64, String>>>,
+    // With the program they are for.
+    results: Option<(Program, Vec<Result<u64, String>>)>,
 }
 
 impl Exercises {
@@ -207,6 +208,11 @@ impl AppState {
     // first; also from the Exercises tab, if that is where the user came from. False if it has
     // mistakes.
     fn ready(&mut self) -> bool {
+        self.holds_text() || self.assemble()
+    }
+
+    // Whether the memory holds the text of the tab in use. The Machine tab has none.
+    fn holds_text(&mut self) -> bool {
         let on_text = match self.mode {
             UiMode::Assembly => true,
             UiMode::Machine => false,
@@ -219,7 +225,7 @@ impl AppState {
 
         self.source.follow(&self.machine);
 
-        self.source.in_memory(&self.machine) || self.assemble()
+        self.source.in_memory(&self.machine)
     }
 
     pub fn step(&mut self) {
@@ -311,7 +317,8 @@ impl AppState {
 
         let format = self.machine.instruction_set.format;
         let exercise = self.exercises.current().clone();
-        let results = exercise.check(&Program::from_original(String::new(), &self.machine));
+        let program = Program::from_original(String::new(), &self.machine);
+        let results = exercise.check(&program);
         let right = results.iter().filter(|result| result.is_ok()).count();
         let wrong = results
             .iter()
@@ -330,7 +337,20 @@ impl AppState {
                 case.given(format)
             ),
         };
-        self.exercises.results = Some(results);
+        self.exercises.results = Some((program, results));
+    }
+
+    // What the last check said, until the program is another one.
+    pub fn results(&mut self) -> Option<&[Result<u64, String>]> {
+        if self.exercises.results.is_none() || !self.holds_text() {
+            return None;
+        }
+
+        let (program, results) = self.exercises.results.as_ref()?;
+
+        program
+            .same(&Program::from_original(String::new(), &self.machine))
+            .then_some(results.as_slice())
     }
 
     // Whether the machine holds a bundled example nobody has changed.
@@ -1085,6 +1105,16 @@ mod tests {
         state.source.text = state.source.text.replace("SUB", "ADD");
         state.check_exercise();
         assert!(state.status_message.starts_with("Solved"), "{}", state.status_message);
+
+        // The verdict goes with the program it is for, in the text and in the memory.
+        assert!(state.results().is_some_and(|results| results.len() == 3));
+        state.source.text = state.source.text.replace("ADD", "SUB");
+        assert!(state.results().is_none());
+        state.source.text = state.source.text.replace("SUB", "ADD");
+        assert!(state.results().is_some());
+        state.go(UiMode::Machine);
+        state.machine.edit(0, 0);
+        assert!(state.results().is_none());
 
         // One for any machine is not checked on one that reads no numbers.
         state.pick(1);

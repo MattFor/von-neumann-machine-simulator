@@ -1,10 +1,32 @@
 use egui::{RichText, ScrollArea, Ui};
 
 use super::gui_state::{AppState, PRESETS};
-use crate::gui::assembly_view;
+use crate::gui::{assembly_view, entry, theme};
 
 const HINT_CHECK: &str = "Run your program through every case, each from the start, and say which \
                           come out right. Your own run is left as it is";
+
+// What the last check came to, next to the button that ran it.
+fn verdict(ui: &mut Ui, state: &mut AppState) {
+    let Some(results) = state.results() else {
+        return;
+    };
+
+    let right = results.iter().filter(|result| result.is_ok()).count();
+    let wrong = results.iter().find_map(|result| result.as_ref().err());
+
+    match wrong {
+        None => ui
+            .colored_label(theme::right(ui.visuals().dark_mode), "Solved")
+            .on_hover_text("Every case came out right"),
+        Some(error) => ui
+            .colored_label(
+                ui.visuals().error_fg_color,
+                format!("{right} of {} right", results.len()),
+            )
+            .on_hover_text(format!("The first wrong one: {error}")),
+    };
+}
 
 // Above the machine while an exercise is being solved.
 pub fn task_line(ui: &mut Ui, state: &mut AppState) {
@@ -25,6 +47,8 @@ pub fn task_line(ui: &mut Ui, state: &mut AppState) {
             if ui.button("Check").on_hover_text(HINT_CHECK).clicked() {
                 state.check_exercise();
             }
+
+            verdict(ui, state);
 
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let exercise = state.exercises.current();
@@ -96,15 +120,13 @@ fn list(ui: &mut Ui, state: &mut AppState) {
             group = Some(machine);
         }
 
-        let solved = state.exercises.solved.contains(&index);
-        let title = if solved {
-            format!("{} (solved)", exercise.title)
+        let mark = if state.exercises.solved.contains(&index) {
+            "solved"
         } else {
-            exercise.title.clone()
+            ""
         };
 
-        if ui
-            .selectable_label(state.exercises.picked == index, title)
+        if entry(ui, state.exercises.picked == index, &exercise.title, mark)
             .on_hover_text(&exercise.task)
             .clicked()
         {
@@ -134,7 +156,7 @@ fn details(ui: &mut Ui, state: &mut AppState) {
 
     ui.horizontal(|ui| {
         if ui
-            .button("Start")
+            .add(egui::Button::new("Start").selected(true))
             .on_hover_text(format!(
                 "Go to the Assembly tab of the {machine} machine with the task above it. A \
                  program of yours stays there, an example makes room"
@@ -162,6 +184,8 @@ fn details(ui: &mut Ui, state: &mut AppState) {
         if ui.button("Check").on_hover_text(HINT_CHECK).clicked() {
             state.check_exercise();
         }
+
+        verdict(ui, state);
     });
 
     ui.add_space(12.0);
@@ -172,6 +196,8 @@ fn details(ui: &mut Ui, state: &mut AppState) {
     } else {
         crate::machine::InstructionSet::presets()[preset].format
     };
+
+    let results = state.results();
 
     egui::Grid::new("exercise_cases")
         .striped(true)
@@ -188,9 +214,12 @@ fn details(ui: &mut Ui, state: &mut AppState) {
                 ui.monospace(case.given(format));
                 ui.monospace(case.expected(format));
 
-                match state.exercises.results.as_ref().map(|results| &results[index]) {
+                match results.map(|results| &results[index]) {
                     None => ui.weak("not checked"),
-                    Some(Ok(steps)) => ui.label(format!("right, in {steps} steps")),
+                    Some(Ok(steps)) => ui.colored_label(
+                        theme::right(ui.visuals().dark_mode),
+                        format!("right, in {steps} steps"),
+                    ),
                     Some(Err(error)) => {
                         ui.label(RichText::new(error).color(ui.visuals().error_fg_color))
                     }

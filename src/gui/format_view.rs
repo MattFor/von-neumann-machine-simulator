@@ -18,11 +18,15 @@ pub fn apply(set: &mut InstructionSet, format: Format) -> anyhow::Result<()> {
     Ok(())
 }
 
+// Before the label of a setting that follows another, so that each label is nearest its own field.
+const GAP: f32 = 12.0;
+
 // A count that can also be as many as the digits reach.
 fn limit(ui: &mut Ui, label: &str, hint: &str, value: &mut Option<u32>, span: u32) {
     let mut all = value.is_none();
     let mut count = value.unwrap_or(span);
 
+    ui.add_space(GAP);
     ui.label(label).on_hover_text(hint);
     ui.checkbox(&mut all, "all")
         .on_hover_text("As many as the digits reach");
@@ -63,7 +67,7 @@ pub fn show(ui: &mut Ui, set: &mut InstructionSet) {
         .default_open(true)
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                for (label, hint, value, range) in [
+                for (index, (label, hint, value, range)) in [
                     (
                         "Radix",
                         "The base words, codes and operands are written in: 16 is hex, 10 decimal",
@@ -82,7 +86,14 @@ pub fn show(ui: &mut Ui, set: &mut InstructionSet) {
                         &mut draft.operand_digits,
                         1..=16,
                     ),
-                ] {
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if index > 0 {
+                        ui.add_space(GAP);
+                    }
+
                     ui.label(label).on_hover_text(hint);
                     ui.add(egui::DragValue::new(value).range(range))
                         .on_hover_text(hint);
@@ -103,6 +114,7 @@ pub fn show(ui: &mut Ui, set: &mut InstructionSet) {
                 ui.label("to");
                 ui.add(egui::DragValue::new(&mut draft.acc_max))
                     .on_hover_text(hint);
+                ui.add_space(GAP);
 
                 choice(
                     ui,
@@ -139,6 +151,7 @@ pub fn show(ui: &mut Ui, set: &mut InstructionSet) {
                         (UnknownCode::Halt, "Halt", "A word whose code is no instruction halts the machine"),
                     ],
                 );
+                ui.add_space(GAP);
 
                 choice(
                     ui,
@@ -150,6 +163,7 @@ pub fn show(ui: &mut Ui, set: &mut InstructionSet) {
                         (PcOverflow::Halt, "Halt", "The machine halts"),
                     ],
                 );
+                ui.add_space(GAP);
 
                 ui.checkbox(&mut draft.stop_when_pc_stays, "Stop when the PC stays")
                     .on_hover_text(

@@ -5,7 +5,7 @@ every machine and loads each on its machine. The **Guide** tab explains everythi
 app, and every button has a tooltip.
 
 The app starts in a simple view: memory, registers and the data bus. **Advanced**
-(top right) adds the teal Address Bus bar above the cards, the control unit and the
+(top right) adds the teal address bus above the cards, the control unit and the
 buttons to drive the machine by hand. The arrow of the last micro step lights up. The list
 next to it picks the machine to simulate. **View** switches the cards of the advanced view
 on and off and sets the zoom and the theme.
@@ -31,13 +31,15 @@ The keys work on the Machine and Assembly tabs, the zoom everywhere.
   memory first. **Reload** writes the text anew from the cells. **Save** on this tab
   keeps labels and comments, also of a half-typed program.
 - **Exercises**: tasks to program. **Check** runs your program through every case and says
-  what went wrong. [Exercises](exercises.md) tells teachers how to write their own.
+  what went wrong. The count of right cases stays beside the button until you change the
+  program. [Exercises](exercises.md) tells teachers how to write their own.
 - **Trace**, in the Registers card: the instructions since Reset, each with the accumulator
   after it and what it wrote or printed. **Copy** puts the table on the clipboard for a
   spreadsheet or a lab report.
 - **Memory**: each cell is one word, an instruction code and then an operand. Edit a
-  cell through its instruction, its operand or the number it holds (`Val`, negative
-  numbers included). The instruction column shows what the cell runs as. The orange
+  cell through its instruction, its operand or its value (negative numbers included). The
+  instruction column shows what the cell runs as. **What it does** says it in words like
+  `ACC = mem[0A]`; a narrow card has no room for it and shortens the other titles. The orange
   row is the next instruction and the view follows it: the cell the program counter
   points at, or the one the set's fetch reads when it moves the program counter first.
   The teal row is the cell the address bus points at.
@@ -63,7 +65,8 @@ The keys work on the Machine and Assembly tabs, the zoom everywhere.
   **Record** turns the buttons you press into a new instruction.
 - **Instruction Set**: rename instructions, change their codes or add your own
   aliases, and save the set as JSON or as Johnny's `.mc` microcode. An instruction
-  set to `Custom` has its micro steps edited right there, and so does the fetch. An
+  set to `Custom` has its micro steps edited right there, and so does the fetch. The button
+  of a machine whose set you changed puts its own set back. An
   instruction can have a fixed operand, like LMC's `INP` (901) and `OUT` (902), and a
   mask, like MARIE's `Skipcond`.
 - **Format**, on the Instruction Set tab: the radix, the digits of code and operand,

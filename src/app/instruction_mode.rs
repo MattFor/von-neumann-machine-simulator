@@ -1,7 +1,7 @@
 use egui::Ui;
 
-use super::controls::kind_menu;
-use super::gui_state::{AppState, PRESETS, SET_FILES};
+use super::controls::{HINT_RESTORE, kind_menu};
+use super::gui_state::{AppState, PRESETS, SET_FILES, preset_of};
 use crate::machine::Definition;
 
 pub fn show(ui: &mut Ui, state: &mut AppState) {
@@ -54,13 +54,28 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             });
         }
 
+        ui.separator();
+
+        let current = preset_of(&state.machine.instruction_set);
+
         // The same as the machine picker, so that this one's set can be put back here too.
         for (preset, (label, hint)) in PRESETS.into_iter().enumerate() {
-            if ui
-                .button(label)
-                .on_hover_text(format!(
-                    "{hint}. Switches to this machine, or gives it its own set back"
-                ))
+            // A menu, as for Clear: it takes a second click to lose the changes to the set.
+            if current.is_none() && preset == state.preset {
+                ui.menu_button(format!("{label}, changed"), |ui| {
+                    if ui
+                        .button("Put its own set back")
+                        .on_hover_text(HINT_RESTORE)
+                        .clicked()
+                    {
+                        state.pick(preset);
+                    }
+                })
+                .response
+                .on_hover_text("This machine, with an instruction set you changed");
+            } else if ui
+                .add(egui::Button::new(label).selected(current == Some(preset)))
+                .on_hover_text(format!("{hint}. Switches to this machine"))
                 .clicked()
             {
                 state.pick(preset);

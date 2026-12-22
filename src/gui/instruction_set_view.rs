@@ -1,6 +1,7 @@
 use egui::Ui;
+use egui::containers::menu::MenuButton;
 
-use super::{listing, radix_drag};
+use super::{listing, radix_drag, text_field};
 use crate::machine::{Definition, InstructionSet, Machine, MicroOp, Opcode};
 
 // Room for the longest name of a preset, MARIE's `Skipcond <0`.
@@ -126,7 +127,8 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
     ui.horizontal(|ui| {
         ui.label("Name");
 
-        ui.add(egui::TextEdit::singleline(&mut machine.instruction_set.name).desired_width(160.0));
+        text_field(ui, egui::TextEdit::singleline(&mut machine.instruction_set.name), 176.0)
+            .on_hover_text("The name the set is saved under");
     });
 
     ui.horizontal(|ui| {
@@ -222,9 +224,10 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
                         definition.operand_mask = masked.then_some(mask);
 
                         // Sized here: a grid cell would cut the field to the width of its heading.
-                        ui.add_sized(
-                            [MNEMONIC_WIDTH, ui.spacing().interact_size.y],
+                        text_field(
+                            ui,
                             egui::TextEdit::singleline(&mut definition.mnemonic),
+                            MNEMONIC_WIDTH,
                         );
 
                         let before = definition.opcode;
@@ -252,13 +255,23 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
                             definition.micro = before.micro().to_vec();
                         }
 
-                        if ui
-                            .button("Remove")
-                            .on_hover_text("Delete this instruction from the set")
-                            .clicked()
-                        {
-                            removed = Some(index);
-                        }
+                        // A menu, as for Clear: nothing brings an instruction back.
+                        let name = &definition.mnemonic;
+
+                        MenuButton::from_button(
+                            egui::Button::new("Remove").frame_when_inactive(false),
+                        )
+                        .ui(ui, |ui| {
+                            if ui
+                                .button(format!("Remove {name}"))
+                                .on_hover_text("Delete it now. The memory stays")
+                                .clicked()
+                            {
+                                removed = Some(index);
+                            }
+                        })
+                        .0
+                        .on_hover_text("Delete this instruction from the set");
 
                         // Always added: a label that comes and goes shifts widget ids and steals focus.
                         let (warning, hint) = &warnings[index];

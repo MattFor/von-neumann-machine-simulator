@@ -1,6 +1,6 @@
-use egui::{Key, KeyboardShortcut, Modifiers, Ui};
+use egui::{Button, Key, KeyboardShortcut, Modifiers, Ui};
 
-use super::{action, listing, micro_buttons};
+use super::{action, listing, micro_buttons, text_field};
 use crate::machine::{Definition, Machine, MicroOp, Opcode};
 
 const MICRO_STEP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F11);
@@ -44,7 +44,7 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
     if action(
         ui,
         !machine.halted,
-        "Micro Step",
+        Button::new("Micro Step"),
         "Carry out only the marked micro step",
         MICRO_STEP,
     ) {
@@ -103,7 +103,7 @@ fn record(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
             .data(|data| data.get_temp(id))
             .unwrap_or_else(|| "NEW".to_string());
 
-        ui.add(egui::TextEdit::singleline(&mut name).desired_width(60.0))
+        text_field(ui, egui::TextEdit::singleline(&mut name), 76.0)
             .on_hover_text("Name of the instruction to record");
 
         let recording = machine.recording.is_some();
@@ -114,7 +114,7 @@ fn record(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
         };
 
         if ui
-            .selectable_label(recording, label)
+            .add(Button::new(label).selected(recording))
             .on_hover_text(
                 "Record a new instruction: every micro step button pressed is noted down, \
                  and stopping adds them to the instruction set. End with pc++, then mc:=0",
