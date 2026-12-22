@@ -82,7 +82,8 @@ fn offer(name: &str, text: &str) -> Result<(), JsValue> {
     link.set_download(name);
     link.click();
 
-    web_sys::Url::revoke_object_url(&url)
+    // The url is not revoked: a browser may read it only once its own dialog is answered.
+    Ok(())
 }
 
 fn document() -> web_sys::Document {
