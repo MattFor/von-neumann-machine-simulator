@@ -1,4 +1,4 @@
-use super::{InstructionSet, MicroOp};
+use super::{Definition, InstructionSet, MicroOp};
 
 // What an instruction does, worked out from its micro steps, so it also holds for recorded and
 // edited ones: "ACC = ACC + mem[0A]". The operand is None for any, written n.
@@ -175,6 +175,11 @@ impl Effect<'_> {
 }
 
 impl InstructionSet {
+    // What an instruction does, whatever its operand is.
+    pub fn effect_of(&self, definition: &Definition) -> String {
+        effect(self, definition.steps(), definition.operand)
+    }
+
     // Whether the word's operand makes any difference; HALT's does not.
     pub fn uses_operand(&self, code: i32, operand: i32) -> bool {
         let steps = self.steps_for(code, operand);
