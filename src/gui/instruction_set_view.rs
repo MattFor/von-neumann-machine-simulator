@@ -34,6 +34,61 @@ pub fn duplicates(set: &InstructionSet) -> Vec<bool> {
         .collect()
 }
 
+// For each definition, whether another one has its mnemonic, ignoring case, so that an .asm
+// program cannot name either. Blank mnemonics are not counted: they name nothing anyway.
+fn same_names(set: &InstructionSet) -> Vec<bool> {
+    let definitions = &set.definitions;
+    let name = |index: usize| definitions[index].mnemonic.as_str();
+
+    (0..definitions.len())
+        .map(|index| {
+            !name(index).trim().is_empty()
+                && (0..definitions.len())
+                    .any(|other| other != index && name(other).eq_ignore_ascii_case(name(index)))
+        })
+        .collect()
+}
+
+// For each definition, the words that warn of what is wrong with it, and why, in full.
+fn warnings(set: &InstructionSet) -> Vec<(String, String)> {
+    let duplicates = duplicates(set);
+    let same_names = same_names(set);
+
+    set.definitions
+        .iter()
+        .enumerate()
+        .map(|(index, definition)| {
+            let (labels, hints): (Vec<&str>, Vec<&str>) = [
+                (
+                    duplicates[index],
+                    "duplicate",
+                    "Another instruction matches the same words, and only the first one in the \
+                     list runs for them",
+                ),
+                (
+                    same_names[index],
+                    "same name",
+                    "Another instruction has this mnemonic, ignoring case: the memory shows them \
+                     alike, and a program saved as .asm writes their words as DAT lines, as it \
+                     cannot name either",
+                ),
+                (
+                    definition.mnemonic.trim().is_empty(),
+                    "no name",
+                    "Without a mnemonic the memory shows this instruction blank, and a program \
+                     saved as .asm writes its words as DAT lines",
+                ),
+            ]
+            .into_iter()
+            .filter(|(warned, ..)| *warned)
+            .map(|(_, label, hint)| (label, hint))
+            .unzip();
+
+            (labels.join(", "), hints.join("\n"))
+        })
+        .collect()
+}
+
 // A click on a step removes it, + adds one at the end.
 fn edit_steps(ui: &mut Ui, steps: &mut Vec<MicroOp>) {
     let mut removed = None;
@@ -92,7 +147,7 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
     ui.separator();
 
     let mut removed = None;
-    let duplicates = duplicates(&machine.instruction_set);
+    let warnings = warnings(&machine.instruction_set);
 
     egui::ScrollArea::vertical()
         .id_salt("instruction_set_scroll")
@@ -206,14 +261,10 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
                         }
 
                         // Always added: a label that comes and goes shifts widget ids and steals focus.
-                        ui.colored_label(
-                            ui.visuals().warn_fg_color,
-                            if duplicates[index] { "duplicate" } else { "" },
-                        )
-                        .on_hover_text(
-                            "Another instruction matches the same words, and only the first one \
-                             in the list runs for them",
-                        );
+                        let (warning, hint) = &warnings[index];
+
+                        ui.colored_label(ui.visuals().warn_fg_color, warning)
+                            .on_hover_text(hint);
 
                         ui.horizontal(|ui| {
                             if definition.opcode == Opcode::Custom {
@@ -281,5 +332,59 @@ mod tests {
             .collect();
 
         assert_eq!(flagged, ["Skipcond =0", ""]);
+    }
+
+    // Renamed OUT to Halt and blanked INC: names the memory shows alike or blank, and .asm loses.
+    #[test]
+    fn mnemonics_that_are_blank_or_alike_in_any_case_are_warned_of() {
+        for preset in InstructionSet::presets() {
+            let warned: Vec<String> = warnings(&preset)
+                .into_iter()
+                .map(|(warning, _)| warning)
+                .filter(|warning| !warning.is_empty())
+                .collect();
+
+            assert!(warned.is_empty(), "{}: {warned:?}", preset.name);
+        }
+
+        let mut set = InstructionSet::default();
+        let named = |set: &InstructionSet, mnemonic: &str| {
+            set.definitions
+                .iter()
+                .position(|definition| definition.mnemonic == mnemonic)
+                .unwrap()
+        };
+        let (out, halt, inc, dec) = (
+            named(&set, "OUT"),
+            named(&set, "HALT"),
+            named(&set, "INC"),
+            named(&set, "DEC"),
+        );
+
+        set.definitions[out].mnemonic = "Halt".into();
+        set.definitions[inc].mnemonic = " ".into();
+        set.definitions[dec].mnemonic = String::new();
+
+        let found = warnings(&set);
+
+        for (index, warning) in [
+            (out, "same name"),
+            (halt, "same name"),
+            (inc, "no name"),
+            (dec, "no name"),
+        ] {
+            assert_eq!(found[index].0, warning, "{}", set.definitions[index].mnemonic);
+            assert!(!found[index].1.is_empty());
+        }
+
+        let warned = found.iter().filter(|(warning, _)| !warning.is_empty()).count();
+        assert_eq!(warned, 4);
+
+        // The same words under the same name: both warnings, and the reasons for both.
+        set.definitions.push(set.definitions[halt].clone());
+        let both = &warnings(&set)[halt];
+
+        assert_eq!(both.0, "duplicate, same name");
+        assert_eq!(both.1.lines().count(), 2);
     }
 }

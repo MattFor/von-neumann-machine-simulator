@@ -510,6 +510,25 @@ impl InstructionSet {
         (codes - 1, self.operands() - 1, codes * self.operands() - 1)
     }
 
+    // The numbers IN keeps as typed: the accumulator's, as in->acc takes them, also by hand, and
+    // the data bus's too when a step of the set puts input there. Others are cut to fit.
+    pub fn input_values(&self) -> RangeInclusive<i32> {
+        let format = &self.format;
+        let (mut min, mut max) = (format.acc_min, format.acc_max);
+        let to_bus = self
+            .fetch
+            .iter()
+            .chain(self.definitions.iter().flat_map(Definition::steps))
+            .any(|op| *op == MicroOp::InputToDb);
+
+        if to_bus {
+            let bus = format.bus_values();
+            (min, max) = (min.max(*bus.start()), max.min(*bus.end()));
+        }
+
+        min..=max
+    }
+
     // The numbers a cell holds, the way a read puts them on the data bus.
     pub fn values(&self) -> RangeInclusive<i32> {
         match self.format.data_encoding {

@@ -65,6 +65,62 @@ pub enum Stop {
     NoInput,
 }
 
+// Where the word a fetch puts in the instruction register is: in a cell it reads, or already on
+// the data bus or in the instruction register.
+#[derive(Clone, Copy)]
+enum Fetched {
+    Cell(u16),
+    Bus,
+    Ir,
+}
+
+// What fetched knows of the steps to come: the PC they leave and whether it ran past the last
+// cell, and the buses; None for what no step tells.
+struct Ahead {
+    next: Option<u16>,
+    past_end: bool,
+    ab: Option<u16>,
+    bus: Option<Fetched>,
+    last: u16,
+}
+
+impl Ahead {
+    // A micro step, as the executor takes it. A jump that tests the accumulator or a flag is
+    // not known, nor is an address the data bus gives.
+    fn pass(&mut self, op: MicroOp, overflow: PcOverflow) {
+        match op {
+            MicroOp::PcToAb => self.ab = self.next,
+            MicroOp::AbLast => self.ab = Some(self.last),
+            MicroOp::InsToAb | MicroOp::DbToAb => self.ab = None,
+            MicroOp::RamToDb => self.bus = self.ab.map(Fetched::Cell),
+            op if TO_DB.contains(&op) => self.bus = None,
+
+            // As next_pc moves it.
+            MicroOp::PcInc => match self.next {
+                Some(cell) if cell < self.last => self.next = Some(cell + 1),
+                Some(_) => match overflow {
+                    PcOverflow::Wrap => self.next = Some(0),
+                    PcOverflow::Stay => self.next = Some(self.last),
+                    PcOverflow::Halt => self.past_end = true,
+                },
+                None => {}
+            },
+            MicroOp::AbToPc => (self.next, self.past_end) = (self.ab, false),
+            MicroOp::InsToPc
+            | MicroOp::InsToPcIfZero
+            | MicroOp::InsToPcIfNonNegative
+            | MicroOp::InsToPcIfNegative
+            | MicroOp::InsToPcIfCarry
+            | MicroOp::InsToPcIfZeroFlag
+            | MicroOp::PcIncIfZero
+            | MicroOp::PcIncIfPositive
+            | MicroOp::PcIncIfNegative => self.next = None,
+
+            _ => {}
+        }
+    }
+}
+
 pub struct Machine {
     pub cpu: Registers,
     pub previous: Registers, // registers before the last step
@@ -349,11 +405,9 @@ impl Machine {
 
     // A word from anywhere but the memory, by a step or by hand: no cell holds it.
     pub(super) fn set_data_bus(&mut self, value: i32) {
-        self.cpu.mbr = match self.instruction_set.format.data_encoding {
-            DataEncoding::Unsigned => value.clamp(0, 0xffff),
-            DataEncoding::TwosComplement => value.clamp(i16::MIN as i32, i16::MAX as i32),
-            DataEncoding::Lmc => value.clamp(-999, 999),
-        };
+        let values = self.instruction_set.format.bus_values();
+
+        self.cpu.mbr = value.clamp(*values.start(), *values.end());
         self.bus_cell = None;
     }
 
@@ -544,82 +598,105 @@ impl Machine {
     // its db->ins reads, from the address bus that pc->ab, ab:=last or the machine left there.
     // A read that has run gives the cell it read, wherever the address bus went after it.
     // Counted from where the fetch is now, so once this fetch's db->ins has run it is the cell
-    // that loaded, and while an instruction runs it is the next fetch's. None when the fetch
-    // halts first, past the last cell under Halt or on stop. A cell no step tells, as after
-    // ins->ab or a jump, gives the PC, as nothing short of running it tells more.
+    // that loaded. While an instruction runs it is the cell the fetch after it reads, from where
+    // its pc++ or ins->pc leaves the PC. None when the fetch halts first, past the last cell
+    // under Halt or on stop. A cell no step tells, as after a jump that tests the accumulator
+    // or a flag, gives the PC, as nothing short of running it tells more.
     pub fn next_fetch(&self) -> Option<u16> {
+        let pc = self.address(self.cpu.pc as i32);
+        let cell = |cell: Option<u16>| cell.map_or(pc, |cell| self.address(cell as i32));
+
+        // The cell a word in hand was read from, also when it holds another word by now, else
+        // the PC, as for a word typed on the data bus.
+        self.fetched().map(|fetched| match fetched {
+            Fetched::Cell(cell) => cell,
+            Fetched::Bus => cell(self.bus_cell),
+            Fetched::Ir => cell(self.ir_cell),
+        })
+    }
+
+    // What next_fetch counts its way to: a cell still to be read, or the word this fetch
+    // already has on the data bus or in the instruction register.
+    fn fetched(&self) -> Option<Fetched> {
         let fetch = &self.instruction_set.fetch;
         let format = self.instruction_set.format;
         let halts = format.pc_overflow == PcOverflow::Halt;
-        let last = self.address(-1);
         let pc = self.address(self.cpu.pc as i32);
-        let mar = self.address(self.cpu.mar as i32);
+        let at_pc = Fetched::Cell(pc);
+        let mut ahead = Ahead {
+            next: Some(pc),
+            past_end: self.past_end,
+            ab: Some(self.address(self.cpu.mar as i32)),
+            bus: Some(Fetched::Bus),
+            last: self.address(-1),
+        };
 
-        // The steps of this fetch that have run; the buses an instruction leaves are not known.
+        // As the executor halts on them.
+        let halted = |op: MicroOp, ahead: &Ahead| {
+            op == MicroOp::Stop
+                || ahead.past_end
+                    && halts
+                    && matches!(
+                        op,
+                        MicroOp::PcToAb | MicroOp::PcToDb | MicroOp::ReturnToDb | MicroOp::McZero
+                    )
+        };
+
+        // The rest of a running instruction first, to its mc:=0, for where it leaves the PC.
+        if self.executing {
+            let rest = self.steps().get(self.mc..).unwrap_or_default();
+            // The operand ins->pc and ins->ab take, until a db->ins changes it.
+            let mut operand = Some(self.address(self.instruction_set.split(self.cpu.ir as i32).1));
+
+            for &op in rest.iter().chain(&[MicroOp::McZero]) {
+                if halted(op, &ahead) {
+                    return None;
+                }
+
+                match op {
+                    MicroOp::McZero => break,
+                    MicroOp::InsToPc => (ahead.next, ahead.past_end) = (operand, false),
+                    MicroOp::InsToAb => ahead.ab = operand,
+                    MicroOp::DbToIns => operand = None,
+                    // Hands over to the instruction register's steps again.
+                    MicroOp::InsToMc => return Some(at_pc),
+                    op => ahead.pass(op, format.pc_overflow),
+                }
+            }
+
+            // mc:=0 ends the instruction without halting, so the fetch starts afresh.
+            ahead.past_end = false;
+        }
+
+        // The steps of this fetch that have run; none while an instruction runs.
         let done = if self.executing {
             &[][..]
         } else {
             &fetch[..self.mc.min(fetch.len())]
         };
 
-        // The cell the instruction register's word was read from, once this fetch's db->ins has
-        // run, and the one the data bus word was. Not the address bus: it may have moved since.
-        let cell = |cell: Option<u16>| cell.map(|cell| self.address(cell as i32));
-        let loaded = cell(self.ir_cell).filter(|_| done.contains(&MicroOp::DbToIns));
+        // The instruction register's word once this fetch's db->ins has run, and the data bus
+        // word. Not what the address bus points at: it may have moved since the read, and the
+        // cell or the bus may have been edited.
+        let loaded = done.contains(&MicroOp::DbToIns).then_some(Fetched::Ir);
 
-        let (mut next, mut past_end) = (Some(pc), !self.executing && self.past_end);
-        let mut ab = (!self.executing).then_some(mar);
-        let mut bus = cell(self.bus_cell).filter(|_| !self.executing);
+        for &op in &fetch[done.len()..] {
+            if halted(op, &ahead) {
+                return None;
+            }
 
-        for op in &fetch[done.len()..] {
             match op {
-                // As the executor halts on them.
-                MicroOp::PcToAb | MicroOp::PcToDb | MicroOp::ReturnToDb | MicroOp::McZero
-                    if past_end && halts =>
-                {
-                    return None;
-                }
-                MicroOp::Stop => return None,
-
-                MicroOp::DbToIns => return Some(bus.unwrap_or(pc)),
-                MicroOp::InsToMc | MicroOp::McZero => return Some(loaded.unwrap_or(pc)),
-
-                MicroOp::PcToAb => ab = next,
-                MicroOp::AbLast => ab = Some(last),
-                MicroOp::InsToAb | MicroOp::DbToAb => ab = None,
-                MicroOp::RamToDb => bus = ab,
-                op if TO_DB.contains(op) => bus = None,
-
-                // As next_pc moves it.
-                MicroOp::PcInc => match next {
-                    Some(cell) if cell < last => next = Some(cell + 1),
-                    Some(_) => match format.pc_overflow {
-                        PcOverflow::Wrap => next = Some(0),
-                        PcOverflow::Stay => next = Some(last),
-                        PcOverflow::Halt => past_end = true,
-                    },
-                    None => {}
-                },
-                MicroOp::AbToPc => (next, past_end) = (ab, false),
-                MicroOp::InsToPc
-                | MicroOp::InsToPcIfZero
-                | MicroOp::InsToPcIfNonNegative
-                | MicroOp::InsToPcIfNegative
-                | MicroOp::InsToPcIfCarry
-                | MicroOp::InsToPcIfZeroFlag
-                | MicroOp::PcIncIfZero
-                | MicroOp::PcIncIfPositive
-                | MicroOp::PcIncIfNegative => next = None,
-
-                _ => {}
+                MicroOp::DbToIns => return Some(ahead.bus.unwrap_or(at_pc)),
+                MicroOp::InsToMc | MicroOp::McZero => return Some(loaded.unwrap_or(at_pc)),
+                op => ahead.pass(op, format.pc_overflow),
             }
         }
 
         // Running off the end is mc:=0.
-        (!(past_end && halts)).then_some(loaded.unwrap_or(pc))
+        (!(ahead.past_end && halts)).then_some(loaded.unwrap_or(at_pc))
     }
 
-    // The cell Next and the memory show: the one next_fetch names, else the PC.
+    // The cell the memory follows: the one next_fetch names, else the PC.
     pub fn next_cell(&self) -> u16 {
         self.next_fetch()
             .unwrap_or_else(|| self.address(self.cpu.pc as i32))
@@ -630,9 +707,24 @@ impl Machine {
         self.instruction_set.format.fetched(self.read(cell as usize))
     }
 
-    // The word the next fetch puts in the instruction register.
+    // The word the next fetch puts in the instruction register: the one it already has on the
+    // data bus or in the instruction register, which may be typed there or have left a cell
+    // edited since, else the cell's.
     pub fn next_word(&self) -> i32 {
-        self.word_at(self.next_cell())
+        match self.fetched() {
+            Some(Fetched::Bus) => self.cpu.mbr as u16 as i32,
+            Some(Fetched::Ir) => self.cpu.ir as i32,
+            Some(Fetched::Cell(cell)) => self.word_at(cell),
+            None => self.word_at(self.next_cell()),
+        }
+    }
+
+    // The cell the memory marks as next: next_cell while it holds the word Next shows, none
+    // once a word typed on the data bus or a cell edited after its read sets them apart.
+    pub fn next_marked(&self) -> Option<u16> {
+        let cell = self.next_cell();
+
+        (self.word_at(cell) == self.next_word()).then_some(cell)
     }
 
     // The word whose micro steps come after the fetch: the instruction register once db->ins has
@@ -2201,6 +2293,65 @@ mod tests {
         }
     }
 
+    // HALT typed on the data bus over the OUT that ram->db read: db->ins loads HALT, so Next
+    // and the step list said OUT for an instruction that never ran.
+    #[test]
+    fn a_word_typed_on_the_data_bus_is_the_next_instruction() {
+        let mut machine = machine_with(&[word(10, 0)]);
+        machine.set_acc(7);
+
+        machine.micro_step();
+        machine.micro_step();
+        machine.set_data_bus(word(255, 0));
+
+        // Before db->ins and after it. No cell holds HALT, so none is marked; the memory still
+        // follows the cell the fetch read.
+        for _ in 0..2 {
+            assert_eq!(machine.current_instruction(), "FF.00  HALT 00", "{}", machine.mc);
+            assert_eq!(machine.upcoming_word(), word(255, 0), "{}", machine.mc);
+            assert_eq!(machine.next_marked(), None, "{}", machine.mc);
+            assert_eq!(machine.next_fetch(), Some(0), "{}", machine.mc);
+
+            machine.micro_step();
+        }
+
+        machine.step();
+
+        assert_eq!((machine.halted, machine.output.as_str()), (true, ""));
+    }
+
+    // Cell 0 edited to HALT after ram->db read its OUT: the bus keeps OUT, which runs, so Next
+    // said HALT for an instruction that never ran.
+    #[test]
+    fn a_cell_edited_after_its_read_is_not_the_next_instruction() {
+        let mut machine = machine_with(&[word(10, 0)]);
+        machine.set_acc(7);
+
+        machine.micro_step();
+        machine.micro_step();
+
+        assert_eq!(machine.next_marked(), Some(0));
+
+        // Marked again once it holds the word read from it.
+        machine.edit(0, word(255, 0));
+        assert_eq!(machine.next_marked(), None);
+        machine.edit(0, word(10, 0));
+        assert_eq!(machine.next_marked(), Some(0));
+        machine.edit(0, word(255, 0));
+
+        for _ in 0..2 {
+            assert_eq!(machine.current_instruction(), "0A.00  OUT 00", "{}", machine.mc);
+            assert_eq!(machine.upcoming_word(), word(10, 0), "{}", machine.mc);
+            assert_eq!(machine.next_marked(), None, "{}", machine.mc);
+
+            machine.micro_step();
+        }
+
+        machine.step();
+
+        assert_eq!((machine.halted, machine.output.as_str()), (false, "7\n"));
+    }
+
     #[test]
     fn a_read_names_its_cell_after_the_address_bus_moves_by_hand() {
         use MicroOp::*;
@@ -2304,6 +2455,7 @@ mod tests {
         assert!(machine.halted);
     }
 
+    // Through the fetch; while an instruction runs it is where the instruction leaves the PC.
     #[test]
     fn the_standard_fetch_reads_the_cell_of_the_pc_at_every_micro_step() {
         let mut machine = machine_with(&[word(1, 3), word(10, 0), word(255, 0), 7]);
@@ -2311,12 +2463,77 @@ mod tests {
         machine.cpu.pc = 16;
 
         while !machine.halted {
-            assert_eq!(machine.next_fetch(), Some(machine.address(machine.cpu.pc as i32)));
+            if !machine.executing {
+                assert_eq!(machine.next_fetch(), Some(machine.address(machine.cpu.pc as i32)));
+            }
 
             machine.micro_step();
         }
 
         assert_eq!(machine.output, "7\n");
+    }
+
+    // While OUT ran, Next was OUT itself until its pc++: the fetch after an instruction reads
+    // the cell its pc++ or ins->pc leaves the PC on.
+    #[test]
+    fn while_an_instruction_runs_next_is_the_one_after_it() {
+        // OUT, JMP 05; JZ 00 at 5, which the accumulator's 7 passes by, and HALT.
+        let mut machine = machine_with(&[word(10, 0), word(7, 5), 0, 0, 0, word(8, 0)]);
+        machine.memory.write(6, word(255, 0));
+        machine.set_acc(7);
+
+        let fetch = |machine: &mut Machine| {
+            for _ in 0..4 {
+                machine.micro_step();
+            }
+
+            assert!(machine.executing);
+        };
+
+        // OUT's acc->out, pc++ and mc:=0.
+        fetch(&mut machine);
+        for _ in 0..3 {
+            assert_eq!(machine.next_fetch(), Some(1), "{}", machine.mc);
+            assert_eq!(machine.current_instruction(), "07.05  JMP 05", "{}", machine.mc);
+            assert_eq!(machine.next_marked(), Some(1), "{}", machine.mc);
+
+            machine.micro_step();
+        }
+
+        // JMP's ins->pc and mc:=0: its operand, before the jump lands.
+        fetch(&mut machine);
+        for _ in 0..2 {
+            assert_eq!(machine.next_fetch(), Some(5), "{}", machine.mc);
+
+            machine.micro_step();
+        }
+
+        // JZ's pc++, =0:ins->pc and mc:=0 test the accumulator, which only running them tells,
+        // so the PC.
+        fetch(&mut machine);
+        for _ in 0..3 {
+            assert_eq!(machine.next_fetch(), Some(machine.cpu.pc), "{}", machine.mc);
+
+            machine.micro_step();
+        }
+
+        // HALT's stop halts before any fetch.
+        fetch(&mut machine);
+        assert_eq!(machine.next_fetch(), None);
+
+        machine.micro_step();
+        assert!(machine.halted);
+        assert_eq!((machine.cpu.pc, machine.output.as_str()), (6, "7\n"));
+
+        // Off the last cell under Halt, OUT's mc:=0 halts.
+        let mut machine = machine_with(&[]);
+        machine.instruction_set.format.cells = Some(16);
+        machine.instruction_set.format.pc_overflow = PcOverflow::Halt;
+        machine.memory.write(15, word(10, 0));
+        machine.edit_pc(15);
+
+        fetch(&mut machine);
+        assert_eq!(machine.next_fetch(), None);
     }
 
     #[test]

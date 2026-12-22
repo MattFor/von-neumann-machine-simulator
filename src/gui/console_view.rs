@@ -1,6 +1,6 @@
 use egui::Ui;
 
-use crate::machine::{Format, Machine};
+use crate::machine::{Format, InstructionSet, Machine};
 
 // Numbers as the command line's --input reads them, so 0xFFFF is -1 on MARIE.
 fn parse(format: &Format, input: &str) -> Option<Vec<i32>> {
@@ -8,6 +8,25 @@ fn parse(format: &Format, input: &str) -> Option<Vec<i32>> {
         .split_whitespace()
         .map(|raw| format.parse_input(raw))
         .collect()
+}
+
+// Why typed input is not sent.
+#[derive(Debug, PartialEq)]
+enum Refused {
+    NotNumbers,
+    // A number IN would cut to fit, like 5000 on LMC, which reads as 999.
+    Outside(i32),
+}
+
+// The numbers to queue for IN, unless one is no number or one IN would not keep as typed.
+fn read(set: &InstructionSet, input: &str) -> Result<Vec<i32>, Refused> {
+    let values = parse(&set.format, input).ok_or(Refused::NotNumbers)?;
+    let keeps = set.input_values();
+
+    match values.iter().find(|value| !keeps.contains(value)) {
+        Some(&value) => Err(Refused::Outside(value)),
+        None => Ok(values),
+    }
 }
 
 pub fn show(ui: &mut Ui, machine: &mut Machine) {
@@ -39,9 +58,9 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
         );
 
         let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let values = parse(&machine.instruction_set.format, &input);
+        let values = read(&machine.instruction_set, &input);
         let clicked = ui
-            .add_enabled(values.is_some(), egui::Button::new("Send"))
+            .add_enabled(values.is_ok(), egui::Button::new("Send"))
             .on_hover_text("Queue these numbers for IN to read")
             .clicked();
 
@@ -51,7 +70,7 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
 
         // Bad input stays in the field to be fixed instead of being dropped.
         match values {
-            Some(values) if clicked || enter => {
+            Ok(values) if clicked || enter => {
                 for value in values {
                     machine.push_input(value);
                 }
@@ -59,8 +78,19 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
                 input.clear();
             }
 
-            None => {
+            Err(Refused::NotNumbers) => {
                 ui.colored_label(ui.visuals().error_fg_color, "numbers only");
+            }
+
+            Err(Refused::Outside(value)) => {
+                let keeps = machine.instruction_set.input_values();
+                let (min, max) = (keeps.start(), keeps.end());
+
+                ui.colored_label(ui.visuals().error_fg_color, format!("{min} to {max} only"))
+                    .on_hover_text(format!(
+                        "IN keeps numbers from {min} to {max} on this machine, and would cut \
+                         {value} to fit"
+                    ));
             }
 
             _ => {}
@@ -71,12 +101,18 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
 
     // Sticking to the bottom lands a frame late, so grown output gets one more frame, idle or not.
     let length = egui::Id::unique("console_length");
-    let grew = ui.data_mut(|data| {
+    let before = ui.data_mut(|data| {
         std::mem::replace(data.get_temp_mut_or(length, 0), machine.output.len())
-    }) != machine.output.len();
+    });
 
-    if grew {
+    if before != machine.output.len() {
         ui.ctx().request_repaint();
+    }
+
+    // Output cut at its limit is shorter than the text the scroll offset was set for, so this
+    // pass would show past its end, a blank console: egui lays it out again from the new end.
+    if machine.output.len() < before {
+        ui.ctx().request_discard("the console output was cut");
     }
 
     egui::ScrollArea::vertical()
@@ -103,6 +139,28 @@ mod tests {
         assert_eq!(parse(&Format::marie(), "0xFFFF 12 -3"), Some(vec![-1, 12, -3]));
         assert_eq!(parse(&Format::default(), "0xFFFF"), Some(vec![0xffff]));
         assert_eq!(parse(&Format::marie(), "1 x"), None);
+    }
+
+    // 5000 typed on LMC was sent, and IN read it as 999.
+    #[test]
+    fn input_in_would_cut_to_fit_is_not_sent() {
+        let (standard, lmc) = (InstructionSet::default(), InstructionSet::lmc());
+        let (marie, cardiac) = (InstructionSet::marie(), InstructionSet::cardiac());
+
+        assert_eq!(read(&lmc, "-999 999"), Ok(vec![-999, 999]));
+        assert_eq!(read(&lmc, "5 5000 -5000"), Err(Refused::Outside(5000)));
+        assert_eq!(read(&lmc, "5 x"), Err(Refused::NotNumbers));
+
+        // The accumulator's limits, not the word's.
+        assert_eq!(read(&standard, "19999"), Ok(vec![19999]));
+        assert_eq!(read(&standard, "0xFFFF"), Err(Refused::Outside(0xffff)));
+        assert_eq!(read(&standard, "-1"), Err(Refused::Outside(-1)));
+
+        assert_eq!(read(&marie, "0xFFFF -32768"), Ok(vec![-1, -32768]));
+
+        // CARDIAC's INP puts input on the data bus, which keeps three digits and a sign.
+        assert_eq!(cardiac.input_values(), -999..=999);
+        assert_eq!(read(&cardiac, "1000"), Err(Refused::Outside(1000)));
     }
 
     // A fast run that prints and halts left the console a frame short of its last lines.
@@ -132,5 +190,52 @@ mod tests {
 
         assert_eq!(delays[0], std::time::Duration::ZERO);
         assert_eq!(delays[3], std::time::Duration::MAX);
+    }
+
+    // Past its limit the output loses its older half; the frame that shows the shorter text
+    // scrolled as far as the longer one was, past its end, and the console went blank.
+    #[test]
+    fn the_console_shows_its_last_line_in_the_frame_the_output_is_cut() {
+        fn shows(shapes: &[egui::epaint::ClippedShape], line: &str) -> bool {
+            fn text(shape: &egui::Shape, line: &str) -> bool {
+                match shape {
+                    egui::Shape::Text(text) => text.galley.text().contains(line),
+                    egui::Shape::Vec(shapes) => shapes.iter().any(|shape| text(shape, line)),
+                    _ => false,
+                }
+            }
+
+            shapes.iter().any(|clipped| text(&clipped.shape, line))
+        }
+
+        let ctx = egui::Context::default();
+        let mut machine = Machine::new();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 300.0));
+        let frame = |machine: &mut Machine| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(ctx.input(|input| input.time) + 1.0),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| show(ui, machine));
+            output.textures_delta.clear();
+
+            output.shapes
+        };
+
+        // Just short of the limit, scrolled to its end.
+        for _ in 0..2730 {
+            machine.print("12345\n");
+        }
+
+        for _ in 0..3 {
+            frame(&mut machine);
+        }
+
+        let before = machine.output.len();
+        machine.print("12345\n12345\n67890\n");
+
+        assert!(machine.output.len() < before, "the output was not cut");
+        assert!(shows(&frame(&mut machine), "67890"));
     }
 }

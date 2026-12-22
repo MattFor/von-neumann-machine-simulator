@@ -95,6 +95,8 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
     // The cells the next fetch and ram->db use, also when a smaller format left the registers
     // outside.
     let next = machine.next_cell() as usize;
+    // Marked only while it holds the word Next shows.
+    let marked = machine.next_marked().map(usize::from);
     let row_height = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
     let set = machine.instruction_set.clone();
     let (max_code, max_operand, _) = set.limits();
@@ -163,7 +165,7 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
             egui::Grid::new("memory_grid")
                 .striped(true)
                 .with_row_color(move |row, _style| {
-                    if row + first_address == next {
+                    if Some(row + first_address) == marked {
                         Some(highlight)
                     } else if row + first_address == address_bus {
                         Some(address_bus_highlight)

@@ -128,7 +128,9 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
 
     if let Some(rect) = cpu {
         scrolling(ui, rect, "cpu_scroll", |ui| {
-            cpu_view::show(ui, &mut state.machine);
+            if let Some(message) = cpu_view::show(ui, &mut state.machine) {
+                state.status_message = message;
+            }
         });
     }
 }

@@ -40,19 +40,25 @@ const SECTIONS: [(&str, &str); 9] = [
          (Val, negative numbers included). Asm shows the instruction the cell runs as, so a word \
          that is no instruction shows its code with a ?. The orange row is the next \
          instruction and the view follows it: the cell the program counter points at, or the \
-         one the fetch reads when it moves the program counter first. The teal row is the \
-         cell the address bus points at, so the one that was last read or written.\n\n\
+         one the fetch reads when it moves the program counter first. While an instruction \
+         runs it is the one after it, where its pc++ or jump leaves the program counter; a \
+         jump on a condition is only known once it has run. No row is orange once \
+         the fetch has a word that no cell holds, put on the data bus by hand or read from a \
+         cell changed since. The teal row is the cell the address bus points at, so the one \
+         that was last read or written.\n\n\
          Click an address to put a breakpoint on it. Run stops before the instruction there \
          runs. Run started on a breakpoint runs that instruction first, so press Run again to \
          carry on.\n\n\
          A program starts at address 0. To start it somewhere else, switch on Advanced, set \
-         the program counter in the CPU card and press Set as entry point.",
+         the program counter in the CPU card and press Set as entry point. Reset starts there \
+         from then on, and the button is greyed out while the program counter is on it.",
     ),
     (
         "Console",
         "OUT prints the accumulator. When a program stops on IN, type one or more numbers and \
          press Enter. A running program then carries on by itself. 0x and 0b values are words \
-         in the machine's encoding, so 0xFFFF is -1 on MARIE.",
+         in the machine's encoding, so 0xFFFF is -1 on MARIE. A number IN would have to cut to \
+         fit, like 5000 on LMC, is not sent: the console says which numbers the machine keeps.",
     ),
     (
         "Micro steps",
@@ -94,7 +100,9 @@ const SECTIONS: [(&str, &str); 9] = [
          Tick Operand to make the operand part of an instruction, like LMC's INP (901) and OUT \
          (902), which share code 9. Tick Mask as well and only the operand bits under the mask \
          have to match, like MARIE's three Skipconds. Two instructions that match the same \
-         words are marked duplicate: only the first of them runs.",
+         words are marked duplicate: only the first of them runs. Two with the same mnemonic, \
+         in any case, are marked same name, and one without a mnemonic no name: the memory \
+         cannot tell them apart, and a program saved as .asm writes their words as DAT lines.",
     ),
     (
         "Programs as text",
