@@ -53,7 +53,8 @@ const SECTIONS: [(&str, &str); 12] = [
          does only that. The words not in memory mean that the memory holds another program \
          until then. Text you did not type follows the memory. Reload writes the text anew \
          from the cells, without your labels and comments.\n\n\
-         Save on this tab writes the text as it is, also half typed, to an .asm file.",
+         Save on this tab writes the text as it is, also half typed, to an .asm file. The other \
+         kinds of file get its words, assembled or not yet.",
     ),
     (
         "Trace",

@@ -1,5 +1,5 @@
 use super::source::Source;
-use crate::assembler::assemble_lines;
+use crate::assembler::{as_read, assemble_lines};
 use crate::debugger::debug::Debug as DebugState;
 use crate::exercise::{self, Exercise};
 use crate::machine::InstructionSet;
@@ -766,7 +766,8 @@ impl AppState {
     }
 
     // The program as it was loaded or typed, so a saved one runs again. Only a .ram file holds
-    // the memory as it is now, as in Johnny.
+    // the memory as it is now, as in Johnny. Text on the Assembly tab that is not in the memory
+    // yet is the program there, so its words are saved and not those of the one before it.
     pub fn save_program_at(&mut self, path: &Path) {
         let name = path
             .file_stem()
@@ -777,31 +778,51 @@ impl AppState {
             || has_extension(path, "mas")
                 && (&set.format, &set.definitions) == (&marie.format, &marie.definitions);
 
-        // The Assembly tab saves the text it shows, also half typed.
-        let saved = if is_text && self.mode == UiMode::Assembly {
-            std::fs::write(path, &self.source.text).map_err(anyhow::Error::from)
-        } else if is_ram(path) {
-            Program::from_machine(name.clone(), &self.machine).save(path)
+        let mut program = if is_ram(path) {
+            Program::from_machine(name.clone(), &self.machine)
         } else {
             Program {
                 source: self.source.own().map(str::to_string),
                 ..Program::from_original(name.clone(), &self.machine)
             }
-            .save(path)
         };
+        let mut note = "";
 
-        let ran = !is_ram(path)
+        if !is_ram(path)
             && !Program::from_machine(String::new(), &self.machine)
-                .same(&Program::from_original(String::new(), &self.machine));
+                .same(&Program::from_original(String::new(), &self.machine))
+        {
+            note = ", without what running it changed in the memory";
+        }
+
+        if self.mode == UiMode::Assembly {
+            self.source.follow(&self.machine);
+
+            if !self.source.in_memory(&self.machine) {
+                note = match self.source.outcome(set) {
+                    Ok(typed) => {
+                        program.memory = as_read(&typed.memory, &set.format);
+                        program.entry_point = typed.entry_point;
+
+                        ""
+                    }
+                    Err(_) if is_text => "",
+                    Err(_) => ", with the words of the memory, as the text has mistakes",
+                };
+            }
+        }
+
+        // The Assembly tab saves the text it shows, also half typed.
+        let saved = if is_text && self.mode == UiMode::Assembly {
+            std::fs::write(path, &self.source.text).map_err(anyhow::Error::from)
+        } else {
+            program.save(path)
+        };
 
         match saved {
             Ok(()) => {
                 self.program_name = Some(name);
-                self.status_message = format!(
-                    "Saved to {}{}",
-                    path.display(),
-                    if ran { ", without what running it changed in the memory" } else { "" }
-                );
+                self.status_message = format!("Saved to {}{note}", path.display());
             }
 
             Err(error) => {
@@ -990,6 +1011,47 @@ mod tests {
         assert_eq!((state.mode, state.source.text.as_str()), (UiMode::Assembly, "LDA n\nST"));
         assert!(
             state.status_message.contains("line 1: unknown label n"),
+            "{}",
+            state.status_message
+        );
+    }
+
+    // It was saved with the words of the memory, none here, under a text that looked right.
+    #[test]
+    fn text_not_assembled_yet_is_saved_with_its_own_words() {
+        for (preset, text, name) in [
+            (3, "INP\nOUT\nHLT\n", "typed-lmc.json"),
+            (1, "TAKE 5\nHLT\n", "typed-johnny.ram"),
+        ] {
+            let mut state = AppState::new();
+            state.switch(preset);
+            state.go(UiMode::Assembly);
+            state.source.text = text.to_string();
+            let set = state.machine.instruction_set.clone();
+            let path = temp_path(name);
+            state.save_program_at(&path);
+            let saved = Program::load(&path, &set).unwrap();
+            std::fs::remove_file(&path).unwrap();
+
+            assert!(saved.is_text(text, &set), "{name}: {:?}", saved.memory);
+            assert_eq!(state.status_message, format!("Saved to {}", path.display()));
+            // The run on the other tabs is left as it was.
+            assert_eq!(state.machine.original.read(0), 0);
+        }
+
+        // Text with mistakes has no words, so the file says whose it holds.
+        let mut state = AppState::new();
+        state.switch(3);
+        state.go(UiMode::Assembly);
+        state.source.text = "INP\nTAKE 5\n".to_string();
+        let path = temp_path("mistaken.json");
+        state.save_program_at(&path);
+        let saved = Program::load(&path, &InstructionSet::lmc()).unwrap();
+        std::fs::remove_file(&path).unwrap();
+
+        assert_eq!(saved.source.as_deref(), Some("INP\nTAKE 5\n"));
+        assert!(
+            state.status_message.ends_with("with the words of the memory, as the text has mistakes"),
             "{}",
             state.status_message
         );
