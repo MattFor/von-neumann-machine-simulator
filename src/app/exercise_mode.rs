@@ -177,6 +177,8 @@ fn details(ui: &mut Ui, state: &mut AppState) {
         .striped(true)
         .num_columns(3)
         .spacing([24.0, 6.0])
+        // So that long cases wrap instead of running out of the window.
+        .max_col_width((ui.available_width() - 2.0 * 24.0) / 3.0)
         .show(ui, |ui| {
             for title in ["Given", "Expected", "Your program"] {
                 ui.weak(title);

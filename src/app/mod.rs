@@ -442,6 +442,50 @@ mod tests {
         });
     }
 
+    // The cases of an exercise once ran out of the smallest window, and what they expect with them.
+    #[test]
+    fn the_smallest_window_shows_every_case_of_every_exercise() {
+        let mut app = VnmApp {
+            state: AppState::new(),
+            zoom: 1.0,
+        };
+        let ctx = egui::Context::default();
+        crate::gui::theme::apply(&ctx);
+        app.state.go(UiMode::Exercises);
+
+        for index in 0..app.state.exercises.list.len() {
+            app.state.exercises.pick(index);
+            let cases = app.state.exercises.current().cases.len();
+            let printed = "printed 250, 250, 250, 250, 250, 250, 250, 250, 250, ... instead of 750";
+            app.state.exercises.results = Some(vec![Err(printed.to_string()); cases]);
+
+            let mut shapes = Vec::new();
+
+            for frame in 0..3 {
+                let size = egui::vec2(854.0, 480.0);
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    time: Some((index * 3 + frame) as f64),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+
+                output.textures_delta.clear();
+                shapes = output.shapes;
+            }
+
+            for clipped in &shapes {
+                if let egui::Shape::Text(text) = &clipped.shape {
+                    assert!(
+                        text.visual_bounding_rect().right() <= clipped.clip_rect.right() + 0.5,
+                        "{index} {:?}",
+                        text.galley.text()
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_paused_machine_asks_for_no_repaints_and_a_slow_one_for_one_per_instruction() {
         let mut app = VnmApp {
