@@ -1,4 +1,3 @@
-use std::fs;
 use std::num::{IntErrorKind, ParseIntError};
 use std::path::Path;
 
@@ -6,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::assembler::{as_read, assemble, disassemble};
 use crate::machine::{DataEncoding, InstructionSet, MEMORY_SIZE, Machine};
-use crate::utilities::read_text;
+use crate::utilities::{read_text, write_text};
 
 pub fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension()
@@ -381,9 +380,7 @@ impl Program {
             serde_json::to_string_pretty(self)?
         };
 
-        fs::write(path, text)?;
-
-        Ok(())
+        write_text(path, &text)
     }
 
     pub fn to_asm(&self, set: &InstructionSet) -> String {
@@ -422,6 +419,7 @@ mod tests {
     use super::*;
     use crate::machine::{Format, PcOverflow};
     use crate::utilities::temp_path;
+    use std::fs;
 
     // A file of its own per test, since tests run in parallel.
     fn load(name: &str, text: &str) -> anyhow::Result<Program> {

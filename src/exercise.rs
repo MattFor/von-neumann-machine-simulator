@@ -469,7 +469,7 @@ mod tests {
                 "exercise 1 has no cases to check",
             ),
             (
-                r#"{"title": "A", "task": "", "max_steps": 18446744073709551615, "cases": [{}]}"#,
+                r#"{"title": "A", "task": "", "max_steps": 10000001, "cases": [{}]}"#,
                 "exercise 1: max_steps must be between 1 and 10000000",
             ),
             (

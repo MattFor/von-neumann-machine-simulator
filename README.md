@@ -6,7 +6,9 @@ A desktop simulator of a simple accumulator machine: memory, registers, a CPU an
 
 ![A Little Man Computer program that divides 17 by 5, stopped on a breakpoint with its trace beside it](docs/images/showcase.png)
 
-It is made for university courses in computer architecture. Students write assembly and watch it run, down to the micro steps. Teachers write exercises and mark a whole class with one command. It is a native app for Linux, Windows and macOS and works offline.
+**[Run it in your browser](https://mattfor.com/apps/von-neumann-machine-simulator/)**, or install it on Linux, Windows or macOS, where it works offline.
+
+It is made for university courses in computer architecture. Students write assembly and watch it run, down to the micro steps. Teachers write exercises and mark a whole class with one command.
 
 It is also a modern alternative to the [Johnny simulator](https://github.com/Laubersheini/johnny): it keeps Johnny's way of working and opens and saves its files.
 
