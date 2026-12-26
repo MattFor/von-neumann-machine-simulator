@@ -41,6 +41,9 @@ fn most_steps() -> usize {
     100_000
 }
 
+// Check runs in the window's own thread, so a program that never halts must not hold it for long.
+const STEP_LIMIT: usize = 10_000_000;
+
 // A file holds one exercise or a list of them.
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -76,6 +79,11 @@ fn parse(text: &str) -> anyhow::Result<Vec<Exercise>> {
             anyhow::ensure!(
                 !exercise.cases.is_empty(),
                 "exercise {number} has no cases to check"
+            );
+
+            anyhow::ensure!(
+                (1..=STEP_LIMIT).contains(&exercise.max_steps),
+                "exercise {number}: max_steps must be between 1 and {STEP_LIMIT}"
             );
 
             if let Some(name) = &exercise.machine {
@@ -171,6 +179,26 @@ impl Exercise {
             .find(|(cell, _)| usize::from(*cell) >= format.cells())
         {
             return Err(format!("this machine has no cell {}", format.text((*cell).into(), 1)));
+        }
+
+        // A number cut to fit, or one a fixed cell drops, would fail a right program.
+        let holds = machine.instruction_set.values();
+
+        if let Some((cell, value)) = case
+            .before
+            .iter()
+            .chain(&case.after)
+            .find(|(_, value)| !holds.contains(value))
+        {
+            let (cell, min, max) = (format.operand_text((*cell).into()), holds.start(), holds.end());
+
+            return Err(format!("cell {cell} cannot hold {value} on this machine: {min} to {max} fit"));
+        }
+
+        if let Some((cell, _)) = case.before.iter().find(|(cell, _)| machine.is_fixed((*cell).into())) {
+            let cell = format.operand_text((*cell).into());
+
+            return Err(format!("cell {cell} is fixed on this machine, so it cannot be set"));
         }
 
         for &(cell, value) in &case.before {
@@ -335,6 +363,37 @@ mod tests {
         );
     }
 
+    // A number cut to fit, or dropped by a fixed cell, once failed right programs.
+    #[test]
+    fn a_case_the_machine_cannot_hold_says_so() {
+        for (cases, set, message) in [
+            (
+                r#"{"before": [[50, 5000]]}"#,
+                InstructionSet::lmc(),
+                "cell 50 cannot hold 5000 on this machine: -999 to 999 fit",
+            ),
+            (
+                r#"{"after": [[14, -1]]}"#,
+                InstructionSet::sap1(),
+                "cell E cannot hold -1 on this machine: 0 to 255 fit",
+            ),
+            (
+                r#"{"before": [[0, 5]]}"#,
+                InstructionSet::cardiac(),
+                "cell 00 is fixed on this machine, so it cannot be set",
+            ),
+        ] {
+            let text = format!(r#"{{"title": "A", "task": "", "cases": [{cases}]}}"#);
+            let halts = Program::from_machine("x".to_string(), &Machine::new());
+            let program = Program {
+                instruction_set: Some(set),
+                ..halts
+            };
+
+            assert_eq!(parse(&text).unwrap()[0].check(&program), [Err(message.to_string())]);
+        }
+    }
+
     // A program for each bundled exercise, so that every case has a right answer.
     const SOLVED: [&str; 21] = [
         "INP\nOUT\nHLT",
@@ -408,6 +467,10 @@ mod tests {
             (
                 r#"{"title": "A", "task": "", "cases": []}"#,
                 "exercise 1 has no cases to check",
+            ),
+            (
+                r#"{"title": "A", "task": "", "max_steps": 18446744073709551615, "cases": [{}]}"#,
+                "exercise 1: max_steps must be between 1 and 10000000",
             ),
             (
                 r#"[{"title": "A", "task": "", "machine": "PDP", "cases": [{}]}]"#,

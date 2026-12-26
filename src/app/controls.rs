@@ -41,8 +41,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             ui,
             true,
             "Open",
-            "Open a program file, a Johnny .ram file, an .asm text file in the loaded instruction set, \
-             or a MARIE .mas file",
+            "Open a program file, a Johnny .ram file, an .asm text file or a MARIE .mas file",
             OPEN,
         ) {
             state.open_program();
@@ -66,7 +65,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             ui,
             true,
             "Save",
-            "Save the memory and the instruction set to a file; name it .ram for a Johnny file, .asm \
+            "Save the program and the instruction set to a file; name it .ram for a Johnny file, .asm \
              for text or .mas for MARIE",
             SAVE,
         ) {

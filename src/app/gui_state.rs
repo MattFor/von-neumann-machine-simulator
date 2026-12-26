@@ -1,11 +1,12 @@
 use super::source::Source;
-use crate::assembler::assemble_lines;
+use crate::assembler::{as_read, assemble_lines};
 use crate::debugger::debug::Debug as DebugState;
 use crate::exercise::{self, Exercise};
 use crate::machine::InstructionSet;
 use crate::machine::Machine;
 use crate::program::{EXAMPLES, Example, Program, has_extension, is_ram};
 use crate::utilities::{read_text, write_text};
+use serde_json::Value;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -285,8 +286,10 @@ impl AppState {
 
         // The same program with a line changed: its breakpoints stay.
         let breakpoints = std::mem::take(&mut self.machine.breakpoints);
+        let ahead = self.machine.take_sent_ahead();
         program.apply(&mut self.machine);
         self.machine.breakpoints = breakpoints;
+        self.machine.input = ahead;
 
         self.status_message = "Assembled into the memory".to_string();
 
@@ -594,9 +597,13 @@ impl AppState {
     // Leaves out what no longer loads. A program whose set fails its check, as one left half
     // edited, gets the machine's own set back.
     fn restore_programs(&mut self, saved: &str) {
-        let programs: Vec<(usize, Program)> = serde_json::from_str(saved).unwrap_or_default();
+        let programs: Vec<(usize, Value)> = serde_json::from_str(saved).unwrap_or_default();
 
-        for (preset, mut program) in programs {
+        for (preset, program) in programs {
+            let Ok(mut program) = serde_json::from_value::<Program>(program) else {
+                continue;
+            };
+
             if preset < PRESETS.len() && program.check().is_err() {
                 program.instruction_set = Some(InstructionSet::presets()[preset].clone());
             }
@@ -667,13 +674,22 @@ impl AppState {
     }
 
     // A file dropped on the window or named on the command line: a program, an instruction set
-    // or exercises. The three share .json, and each refuses the files of the others.
+    // or exercises. The three share .json and are told apart by their fields, not by which of
+    // them loads, so that a mistake in a file is reported as what the file is.
     pub fn open(&mut self, path: &Path) {
-        if has_extension(path, "mc")
-            || has_extension(path, "json") && InstructionSet::load(path).is_ok()
-        {
+        let json: Value = if has_extension(path, "json") {
+            read_text(path)
+                .ok()
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or_default()
+        } else {
+            Value::Null
+        };
+        let has = |field: &str| json.get(field).is_some();
+
+        if has_extension(path, "mc") || has("definitions") {
             self.open_set_at(path);
-        } else if has_extension(path, "json") && exercise::load(path).is_ok() {
+        } else if json.is_array() || has("cases") || has("task") {
             self.open_exercises_at(path);
         } else {
             self.open_program_at(path);
@@ -790,7 +806,8 @@ impl AppState {
     }
 
     // The program as it was loaded or typed, so a saved one runs again. Only a .ram file holds
-    // the memory as it is now, as in Johnny.
+    // the memory as it is now, as in Johnny. Text on the Assembly tab that is not in the memory
+    // yet is the program there, so its words are saved and not those of the one before it.
     pub fn save_program_at(&mut self, path: &Path) {
         let name = path
             .file_stem()
@@ -801,31 +818,51 @@ impl AppState {
             || has_extension(path, "mas")
                 && (&set.format, &set.definitions) == (&marie.format, &marie.definitions);
 
-        // The Assembly tab saves the text it shows, also half typed.
-        let saved = if is_text && self.mode == UiMode::Assembly {
-            write_text(path, &self.source.text)
-        } else if is_ram(path) {
-            Program::from_machine(name.clone(), &self.machine).save(path)
+        let mut program = if is_ram(path) {
+            Program::from_machine(name.clone(), &self.machine)
         } else {
             Program {
                 source: self.source.own().map(str::to_string),
                 ..Program::from_original(name.clone(), &self.machine)
             }
-            .save(path)
         };
+        let mut note = "";
 
-        let ran = !is_ram(path)
+        if !is_ram(path)
             && !Program::from_machine(String::new(), &self.machine)
-                .same(&Program::from_original(String::new(), &self.machine));
+                .same(&Program::from_original(String::new(), &self.machine))
+        {
+            note = ", without what running it changed in the memory";
+        }
+
+        if self.mode == UiMode::Assembly {
+            self.source.follow(&self.machine);
+
+            if !self.source.in_memory(&self.machine) {
+                note = match self.source.outcome(set) {
+                    Ok(typed) => {
+                        program.memory = as_read(&typed.memory, &set.format);
+                        program.entry_point = typed.entry_point;
+
+                        ""
+                    }
+                    Err(_) if is_text => "",
+                    Err(_) => ", with the words of the memory, as the text has mistakes",
+                };
+            }
+        }
+
+        // The Assembly tab saves the text it shows, also half typed.
+        let saved = if is_text && self.mode == UiMode::Assembly {
+            write_text(path, &self.source.text)
+        } else {
+            program.save(path)
+        };
 
         match saved {
             Ok(()) => {
                 self.program_name = Some(name);
-                self.status_message = format!(
-                    "Saved to {}{}",
-                    path.display(),
-                    if ran { ", without what running it changed in the memory" } else { "" }
-                );
+                self.status_message = format!("Saved to {}{note}", path.display());
             }
 
             Err(error) => {
@@ -963,6 +1000,93 @@ mod tests {
         }
     }
 
+    // They were dropped, and the program waited for them again.
+    #[test]
+    fn numbers_sent_after_a_halt_are_read_by_the_next_run() {
+        let mut state = AppState::new();
+        state.switch(3);
+        state.go(UiMode::Assembly);
+        state.source.text = "INP\nOUT\nHLT".to_string();
+        state.run_or_pause();
+
+        // 6 is left over from the first run, and is not for the second.
+        for value in [5, 6] {
+            state.machine.push_input(value);
+        }
+
+        for (text, sent, output) in [
+            ("INP\nOUT\nHLT", 7, "5\n"),
+            ("INP\nOUT\nHLT ; the same program", 8, "7\n"),
+            ("INP\nOUT\nOUT\nHLT", 9, "8\n"),
+        ] {
+            state.machine.run_steps(10);
+            state.sync_running();
+            assert_eq!((state.machine.halted, state.machine.output.as_str()), (true, output));
+
+            state.source.text = text.to_string();
+            state.machine.push_input(sent);
+            state.run_or_pause();
+            assert_eq!(state.machine.input, [sent], "{text}");
+        }
+
+        // Read by hand while halted, there is nothing left to keep. Reset drops the rest.
+        state.machine.run_steps(10);
+        state.machine.push_input(1);
+        state.machine.manual(crate::machine::MicroOp::Input);
+        state.machine.restart();
+        assert!(state.machine.input.is_empty());
+        state.machine.push_input(2);
+        state.reset();
+        assert!(state.machine.input.is_empty());
+    }
+
+    // Assembling the text for the run dropped them, and Restart those sent after a halt too.
+    #[test]
+    fn numbers_sent_before_a_new_text_runs_are_read_by_it() {
+        for halted in [false, true] {
+            for restarted in [false, true] {
+                let mut state = AppState::new();
+                state.switch(3);
+                state.go(UiMode::Assembly);
+
+                if halted {
+                    state.source.text = "HLT".to_string();
+                    state.machine.push_input(6);
+                    state.run_or_pause();
+                    state.machine.run_steps(10);
+                    state.sync_running();
+                    assert!(state.machine.halted);
+                }
+
+                state.source.text = "INP\nOUT\nHLT".to_string();
+                state.machine.push_input(5);
+
+                if restarted {
+                    state.restart();
+                    state.restart();
+                }
+
+                state.run_or_pause();
+                state.machine.run_steps(10);
+                assert_eq!(state.machine.output, "5\n", "halted {halted}, restarted {restarted}");
+            }
+        }
+
+        // In the middle of a run, what it left unread is not for the next.
+        let mut state = AppState::new();
+        state.switch(3);
+        state.go(UiMode::Assembly);
+        state.source.text = "INP\nOUT\nHLT".to_string();
+
+        for value in [5, 6] {
+            state.machine.push_input(value);
+        }
+
+        state.step();
+        state.restart();
+        assert!(state.machine.input.is_empty());
+    }
+
     #[test]
     fn a_program_is_saved_as_it_was_typed_with_its_text() {
         let mut state = AppState::new();
@@ -1004,6 +1128,65 @@ mod tests {
             "{}",
             state.status_message
         );
+    }
+
+    // It was saved with the words of the memory, none here, under a text that looked right.
+    #[test]
+    fn text_not_assembled_yet_is_saved_with_its_own_words() {
+        for (preset, text, name) in [
+            (3, "INP\nOUT\nHLT\n", "typed-lmc.json"),
+            (1, "TAKE 5\nHLT\n", "typed-johnny.ram"),
+        ] {
+            let mut state = AppState::new();
+            state.switch(preset);
+            state.go(UiMode::Assembly);
+            state.source.text = text.to_string();
+            let set = state.machine.instruction_set.clone();
+            let path = temp_path(name);
+            state.save_program_at(&path);
+            let saved = Program::load(&path, &set).unwrap();
+            std::fs::remove_file(&path).unwrap();
+
+            assert!(saved.is_text(text, &set), "{name}: {:?}", saved.memory);
+            assert_eq!(state.status_message, format!("Saved to {}", path.display()));
+            // The run on the other tabs is left as it was.
+            assert_eq!(state.machine.original.read(0), 0);
+        }
+
+        // Text with mistakes has no words, so the file says whose it holds.
+        let mut state = AppState::new();
+        state.switch(3);
+        state.go(UiMode::Assembly);
+        state.source.text = "INP\nTAKE 5\n".to_string();
+        let path = temp_path("mistaken.json");
+        state.save_program_at(&path);
+        let saved = Program::load(&path, &InstructionSet::lmc()).unwrap();
+        std::fs::remove_file(&path).unwrap();
+
+        assert_eq!(saved.source.as_deref(), Some("INP\nTAKE 5\n"));
+        assert!(
+            state.status_message.ends_with("with the words of the memory, as the text has mistakes"),
+            "{}",
+            state.status_message
+        );
+    }
+
+    #[test]
+    fn a_saved_program_that_no_longer_loads_leaves_the_others() {
+        let mut state = AppState::new();
+        state.load_first_example();
+        state.pick(3);
+        state.pick(4);
+        // As from a version with an instruction this one does not know.
+        let saved = state.saved_programs().replacen("\"Nop\"", "\"Newer\"", 1);
+
+        let mut next = AppState::new();
+        next.restore(Some(&saved), Some(3));
+
+        assert_eq!(next.others.iter().filter(|(preset, ..)| *preset == 4).count(), 1);
+        assert_eq!(next.program_name.as_deref(), Some("Countdown"));
+        assert_eq!(next.machine.instruction_set, InstructionSet::lmc());
+        assert_eq!(next.preset, 3);
     }
 
     #[test]
@@ -1155,6 +1338,31 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert_eq!((state.preset, state.mode), (4, UiMode::Assembly));
         assert_eq!(state.source.outcome(&InstructionSet::marie()).as_ref().err().unwrap().len(), 1);
+
+        // A mistake in a JSON file is reported as what the file is, not as a broken program.
+        for (text, message) in [
+            (
+                r#"[{"title": "A", "task": "", "cases": [{"ouput": [1]}]}]"#,
+                "Could not open exercises: exercise 1: unknown field `ouput`",
+            ),
+            (
+                r#"{"title": "A", "task": ""}"#,
+                "Could not open exercises: exercise 1: missing field `cases`",
+            ),
+            (
+                r#"{"name": "A", "definitions": [{"code": 300, "mnemonic": "X", "opcode": "Nop"}]}"#,
+                "Could not load instruction set: instruction codes must be between 0 and 255",
+            ),
+            (r#"{"name": "A", "memory": []}"#, "Could not load program: missing field"),
+            ("{", "Could not load program: EOF"),
+        ] {
+            let path = temp_path("mistake.json");
+            std::fs::write(&path, text).unwrap();
+            state.open(&path);
+            std::fs::remove_file(&path).unwrap();
+
+            assert!(state.status_message.starts_with(message), "{}", state.status_message);
+        }
     }
 
     #[test]

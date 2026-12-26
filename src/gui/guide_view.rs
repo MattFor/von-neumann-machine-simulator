@@ -53,7 +53,8 @@ const SECTIONS: [(&str, &str); 13] = [
          does only that. The words not in memory mean that the memory holds another program \
          until then. Text you did not type follows the memory. Reload writes the text anew \
          from the cells, without your labels and comments.\n\n\
-         Save on this tab writes the text as it is, also half typed, to an .asm file.",
+         Save on this tab writes the text as it is, also half typed, to an .asm file. The other \
+         kinds of file get its words, assembled or not yet.",
     ),
     (
         "Trace",
@@ -71,9 +72,8 @@ const SECTIONS: [(&str, &str); 13] = [
          above the machine. Check runs your program through every case, each from the start, \
          and says which come out right and what went wrong. Pressed on the Exercises tab, it \
          runs the program of the tab you come from, Assembly or Machine. Your own run is left as \
-         it is. Most \
-         tasks work on any machine with input and output, the others name their machine and use \
-         its cells.\n\n\
+         it is. Most tasks work on any machine with input and output, the others name their \
+         machine and use its cells.\n\n\
          Teachers can write their own. Open Exercises reads a JSON file with one exercise or a \
          list of them, for example:\n\n\
          [{\"title\": \"Double\", \"task\": \"Read a number and print it twice as large.\", \
@@ -106,7 +106,8 @@ const SECTIONS: [(&str, &str); 13] = [
     (
         "Console",
         "OUT prints the accumulator. When a program stops on IN, type one or more numbers and \
-         press Enter. A running program then carries on by itself. 0x and 0b values are words \
+         press Enter. A running program then carries on by itself. Numbers sent before a run or \
+         after a halt are for the next Run. 0x and 0b values are words \
          in the machine's encoding, so 0xFFFF is -1 on MARIE. A number IN would have to cut to \
          fit, like 5000 on LMC, is not sent: the console says which numbers the machine keeps.",
     ),

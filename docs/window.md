@@ -55,7 +55,8 @@ The keys work on the Machine and Assembly tabs, the zoom everywhere.
   it in decimal, hex and binary. Under **Next** stands what the next instruction will do,
   like `ACC = ACC + mem[0A]`.
 - **Console**: `OUT` prints here. When the program stops on `IN`, type one or more
-  numbers and press Enter; a running program carries on by itself. `0x` and `0b`
+  numbers and press Enter; a running program carries on by itself. Numbers sent before
+  a run or after a halt are for the next **Run**. `0x` and `0b`
   values are words in the machine's encoding, as with `--input`.
 - **Control unit** (advanced view): shows the micro steps of the
   current instruction. **Micro Step** does one of them at a time. Every micro step

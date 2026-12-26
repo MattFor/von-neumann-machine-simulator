@@ -43,6 +43,21 @@ impl Effect<'_> {
                 self.bus = "MBR".to_string();
             }
 
+            // So may the address bus. A jump to the old value is told before it changes.
+            if self.base.contains("ACC") {
+                let pc = self.pc();
+                self.parts.push(format!("PC = {pc}"));
+                (self.base, self.moved) = ("PC".to_string(), 0);
+
+                for held in [&mut self.acc, &mut self.bus, &mut self.address] {
+                    *held = held.replace("PC", "old PC");
+                }
+            }
+
+            if self.address.contains("ACC") {
+                self.address = "MAR".to_string();
+            }
+
             self.parts.push(format!("ACC = {}", self.acc));
             self.acc = "ACC".to_string();
         }
@@ -289,6 +304,10 @@ mod tests {
         let doubled = [InsToAb, RamToDb, DbToAcc, Plus, AccToDb, DbToRam, PcInc, McZero];
         let product = [InsToAb, RamToDb, Plus, AccInc, Times, PcInc, McZero];
         let printed = [AccToDb, AccInc, DbToRam, Output];
+        // The accumulator as an address, and then another value in it.
+        let pointed = [AccToDb, DbToAb, AccInc, PcToDb, Output, DbToRam];
+        let jumped = [AccToDb, DbToAb, AbToPc, AccInc];
+        let swapped = [AccToDb, DbToAb, PcToDb, DbToAcc, AbToPc];
 
         assert_eq!(
             effect(&set, &doubled, Some(7)),
@@ -302,6 +321,12 @@ mod tests {
             effect(&set, &printed, None),
             "mem[MAR] = ACC; ACC = ACC + 1; prints ACC"
         );
+        assert_eq!(
+            effect(&set, &pointed, None),
+            "ACC = ACC + 1; prints ACC; mem[MAR] = PC"
+        );
+        assert_eq!(effect(&set, &jumped, None), "PC = ACC; ACC = ACC + 1");
+        assert_eq!(effect(&set, &swapped, None), "PC = ACC; ACC = old PC");
         assert_eq!(effect(&set, &[], None), "does nothing");
     }
 }
