@@ -3,118 +3,212 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Von Neumann Machine Simulator: LMC, MARIE, Johnny, CARDIAC and SAP-1</title>
-<meta name="description" content="Little Man Computer, MARIE, Johnny, CARDIAC, SAP-1 and two more teaching computers in one free simulator. It runs in the browser, steps back, and checks 21 exercises.">
+<meta name="color-scheme" content="light dark">
+<title>Von Neumann Machine Simulator: Little Man Computer, MARIE and Johnny online</title>
+<meta name="description" content="Free simulator for computer science lessons. Runs Little Man Computer, MARIE, Johnny, CARDIAC and SAP-1 programs in the browser, with 21 exercises. No account.">
 <link rel="canonical" href="https://vnm.mattfor.com/">
 <meta name="google-site-verification" content="8NLHDNYJupOmxmyN_N81VAHAVTRzv3Ou4KG667oWMcI">
 <meta property="og:title" content="Von Neumann Machine Simulator">
-<meta property="og:description" content="Seven teaching computers in one free simulator that runs in the browser.">
-<meta property="og:image" content="https://vnm.mattfor.com/img/assembly.png">
+<meta property="og:description" content="Little Man Computer, MARIE, Johnny and four more teaching machines in the browser. Free, with exercises.">
+<meta property="og:image" content="https://vnm.mattfor.com/img/share.png">
 <meta property="og:url" content="https://vnm.mattfor.com/">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="font/text.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <a class="name" href="/">Von Neumann Machine Simulator</a>
-  <nav>
-    <a href="#machines">Machines</a>
-    <a href="#exercises">Exercises</a>
-    <a href="#install">Install</a>
-    <a href="https://github.com/MattFor/von-neumann-machine-simulator">GitHub</a>
-  </nav>
+<header class="chart">
+  <div class="wrap">
+    <nav>
+      <a href="#students">Students</a>
+      <a href="#teachers">Teachers</a>
+      <a href="#machines">Machines</a>
+      <a href="https://github.com/MattFor/von-neumann-machine-simulator">GitHub</a>
+      <a class="kofi" href="https://ko-fi.com/mattfor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.351 2.715c-2.7 0-4.986.025-6.83.26C2.078 3.285 0 5.154 0 8.61c0 3.506.182 6.13 1.585 8.493 1.584 2.701 4.233 4.182 7.662 4.182h.83c4.209 0 6.494-2.234 7.637-4a9.5 9.5 0 0 0 1.091-2.338C21.792 14.688 24 12.22 24 9.208v-.415c0-3.247-2.13-5.507-5.792-5.87-1.558-.156-2.65-.208-6.857-.208m0 1.947c4.208 0 5.09.052 6.571.182 2.624.311 4.13 1.584 4.13 4v.39c0 2.156-1.792 3.844-3.87 3.844h-.935l-.156.649c-.208 1.013-.597 1.818-1.039 2.546-.909 1.428-2.545 3.064-5.922 3.064h-.805c-2.571 0-4.831-.883-6.078-3.195-1.09-2-1.298-4.155-1.298-7.506 0-2.181.857-3.402 3.012-3.714 1.533-.233 3.559-.26 6.39-.26m6.547 2.287c-.416 0-.65.234-.65.546v2.935c0 .311.234.545.65.545 1.324 0 2.051-.754 2.051-2s-.727-2.026-2.052-2.026m-10.39.182c-1.818 0-3.013 1.48-3.013 3.142 0 1.533.858 2.857 1.949 3.897.727.701 1.87 1.429 2.649 1.896a1.47 1.47 0 0 0 1.507 0c.78-.467 1.922-1.195 2.623-1.896 1.117-1.039 1.974-2.364 1.974-3.897 0-1.662-1.247-3.142-3.039-3.142-1.065 0-1.792.545-2.338 1.298-.493-.753-1.246-1.298-2.312-1.298"/></svg>Support on Ko-fi</a>
+    </nav>
+
+    <h1>Von Neumann Machine Simulator</h1>
+    <div class="intro">
+      <p>For lessons on how a processor works. Programs are written in assembly for the Little Man Computer, MARIE, Johnny or one of four other teaching machines, and run one step at a time.</p>
+      <div>
+        <a class="open" href="/run/">Open the simulator</a>
+        <p>Free, in the browser, without an account. Best on a laptop or a desktop screen.</p>
+      </div>
+    </div>
+
+    <section class="demo" aria-labelledby="demo">
+      <div class="bar">
+        <h2 id="demo">A Little Man Computer adds two numbers</h2>
+        <div class="keys"><button id="step">Step</button><button id="run">Run</button><button id="reset">Restart</button></div>
+      </div>
+      <p id="said" role="status">The machine below needs JavaScript, and so does the simulator.</p>
+
+      <div class="machine" id="machine">
+        <div class="bus address" data-part="address"><span>Address bus</span><b id="ab">00</b></div>
+        <i class="wire down top c1" data-part="ab-ram"></i>
+        <i class="wire up top c2" data-part="pc-ab"></i>
+        <i class="wire up top c3" data-part="ins-ab"></i>
+
+        <table id="memory">
+          <caption>Memory</caption>
+          <thead><tr><th>Cell</th><th>Word</th><th>Means</th></tr></thead>
+          <tbody>
+            <tr><td>00</td><td>505</td><td>LDA 05</td></tr>
+            <tr><td>01</td><td>106</td><td>ADD 06</td></tr>
+            <tr><td>02</td><td>307</td><td>STA 07</td></tr>
+            <tr><td>03</td><td>902</td><td>OUT</td></tr>
+            <tr><td>04</td><td>000</td><td>HLT</td></tr>
+            <tr><td>05</td><td><input id="a" type="number" min="0" max="499" value="025" aria-label="First number, cell 05"></td><td class="note">first number</td></tr>
+            <tr><td>06</td><td><input id="b" type="number" min="0" max="499" value="017" aria-label="Second number, cell 06"></td><td class="note">second number</td></tr>
+            <tr><td>07</td><td id="sum">000</td><td class="note">sum</td></tr>
+          </tbody>
+        </table>
+        <div class="parts">
+          <div class="part c2" data-part="pc"><h3>Program counter</h3><b id="pc">00</b><p>The cell of the next instruction</p></div>
+          <div class="part c3" data-part="ins"><h3>Instruction register</h3><b id="ins">000</b><p>The instruction that runs now</p></div>
+          <div class="part c4" data-part="acc"><h3>Accumulator</h3><b id="acc">000</b><p>The number being worked on</p></div>
+          <div class="part c5" data-part="out"><h3>Output</h3><b id="out">&nbsp;</b><p>What the program printed</p></div>
+        </div>
+        <i class="wire across" data-part="acc-out"></i>
+
+        <i class="wire down low c1 left" data-part="ram-db"></i>
+        <i class="wire up low c1 right" data-part="db-ram"></i>
+        <i class="wire up low c3" data-part="db-ins"></i>
+        <i class="wire down low c4 left" data-part="acc-db"></i>
+        <i class="wire up low c4 right" data-part="db-acc"></i>
+        <div class="bus data" data-part="data"><span>Data bus</span><b id="db">000</b></div>
+      </div>
+    </section>
+  </div>
 </header>
 
 <main>
-<section class="top">
-  <div>
-    <h1>Step through a computer, one word at a time</h1>
-    <p>Seven computers made for teaching, in one free simulator: Little Man Computer, MARIE, Johnny, CARDIAC, SAP-1, Bonsai and a plain hex machine.</p>
-    <p>It opens in the browser. There is no account, and nothing to install on a school computer.</p>
-    <p><a class="open" href="/run/">Open the simulator</a></p>
-    <p class="small">About 2 MB, once. It works best on a screen at least 850 pixels wide.</p>
-  </div>
-
-  <div class="lmc" id="lmc">
-    <p class="cap">A Little Man Computer that prints the first ten Fibonacci numbers. Press Step.</p>
-    <div class="paper">
-      <table aria-label="Program listing">
-        <thead><tr><th>Box</th><th>Word</th><th>Label</th><th colspan="2">Instruction</th></tr></thead>
-        <tbody id="list"></tbody>
-      </table>
-    </div>
-    <div class="side">
-      <dl>
-        <div><dt>Program counter</dt><dd id="pc"></dd></div>
-        <div><dt>Accumulator</dt><dd id="acc"></dd></div>
-        <div><dt>Steps</dt><dd id="n"></dd></div>
-      </dl>
-      <p class="does" id="does" role="status"></p>
-      <p class="keys"><button id="step">Step</button><button id="run">Run</button><button id="reset">Restart</button></p>
-      <p class="lab">Printed</p>
-      <output id="out"></output>
-    </div>
-    <noscript><p>The small machine needs JavaScript. So does the simulator.</p></noscript>
-  </div>
+<section class="wrap look">
+  <h2>The simulator, stopped at a breakpoint</h2>
+  <p>This program divides 17 by 5. It has printed 3 and is about to print the remainder.</p>
+  <a class="picture larger" href="img/assembly-light.webp">
+    <picture>
+      <source srcset="img/assembly-dark.webp" media="(prefers-color-scheme: dark)">
+      <img src="img/assembly-light.webp" width="2360" height="1480" alt="The Assembly tab with a Little Man Computer program, the registers, a trace of the last instructions, the data bus and the console">
+    </picture>
+    <b style="left:46%;top:39.8%">A</b><b style="left:87.5%;top:10%">B</b><b style="left:87.5%;top:45%">C</b><b style="left:34%;top:78.8%">D</b>
+  </a>
+  <dl class="key">
+    <div><dt>A</dt><dd>The highlighted line runs next. A click on an address sets a breakpoint.</dd></div>
+    <div><dt>B</dt><dd>The registers. A value that has just changed is orange.</dd></div>
+    <div><dt>C</dt><dd>The trace lists every instruction that has run. Copy puts it into a spreadsheet or a lab report.</dd></div>
+    <div><dt>D</dt><dd>The console, where a program reads numbers and prints them.</dd></div>
+  </dl>
 </section>
 
-<section>
-  <h2>Stop on a line, read the registers, go back</h2>
-  <p>Programs are written in the assembly language of each machine, with labels and comments. Run stops at breakpoints. Back undoes up to 4096 steps, and puts memory, registers and the console back as they were.</p>
-  <a href="/run/"><img src="img/assembly.png" width="1602" height="862" alt="A Little Man Computer division program stopped on a breakpoint, with the registers and a trace of the last instructions beside it"></a>
-</section>
+<div class="spread">
+  <section id="students">
+    <h2>For students</h2>
+    <p>There are 21 exercises, from printing one number to sorting three. The Check button runs the program on every test case and shows where the answer is wrong.</p>
+    <a class="larger" href="img/exercises-light.webp"><picture>
+      <source srcset="img/exercises-dark.webp" media="(prefers-color-scheme: dark)">
+      <img src="img/exercises-light.webp" width="1820" height="1237" loading="lazy" alt="The exercise Add two numbers. A program that subtracts by mistake gets one of three cases right.">
+    </picture></a>
+    <p>Here the program subtracts when it should add, so only 0 and 0 comes out right.</p>
+    <h3>A first program</h3>
+    <p>Paste this into the Assembly tab, press Run, type a number in the console and press Enter.</p>
+<pre>        INP          // read a number
+        STA number   // keep it in memory
+        ADD number   // add it to itself
+        OUT          // print the double
+        HLT
+number  DAT</pre>
+    <h3>Finding the mistake</h3>
+    <p>Step through the program and watch the registers. If the wrong number has already gone past, press Back. It can undo 4096 steps, including the changes to memory and output.</p>
+    <h3>Coming back later</h3>
+    <p>The browser remembers the program of each machine. Save downloads it as a file, to hand in or to open on another computer.</p>
+  </section>
 
-<section id="machines">
-  <h2>Seven machines</h2>
-  <div class="wide">
-  <table class="bar">
-    <thead><tr><th>Machine</th><th>Where it comes from</th><th>A word</th><th>Cells</th></tr></thead>
+  <section id="teachers">
+    <h2>For teachers</h2>
+    <h3>On school computers</h3>
+    <p>It is a web page, so there is nothing to install and nobody signs up. Programs stay on the computer where they were written. The first visit downloads about 2 MB.</p>
+    <h3>On the projector</h3>
+    <p>The View menu has a zoom and a light theme. To show a step again, press Back.</p>
+    <h3>Homework</h3>
+    <p>An exercise is a short JSON file with the task, the numbers that go in and the numbers that must come out. Students open the file and check their own work with it.</p>
+<pre>{
+  "title": "Average",
+  "task": "Average two numbers.",
+  "machine": "lmc",
+  "cases": [
+    { "input": [4, 10], "output": [7] },
+    { "input": [3, 4], "output": [3] }
+  ]
+}</pre>
+    <h3>Marking</h3>
+    <p>The <a href="#desktop">desktop version</a> checks a whole folder of programs with one command:</p>
+<pre class="out"><span><b>von-neumann-machine-simulator check homework.json handed-in/*.asm --exercise Average</b></span>
+<span>ok    handed-in/anna.asm: all 2 cases</span>
+<span>FAIL  handed-in/ben.asm: 0 of 2 cases. Given 4, 10: printed 14 instead of 7</span>
+<span>FAIL  handed-in/eve.asm: line 14: unknown label won</span>
+<span>Average: 1 of 3 right</span></pre>
+    <p><a href="https://github.com/MattFor/von-neumann-machine-simulator/blob/master/docs/exercises.md">How to write and mark exercises</a></p>
+  </section>
+</div>
+
+<section class="wrap" id="machines">
+  <h2>The seven machines</h2>
+  <p>Each one stores an instruction in its own way. This is "load cell 5", with the <span class="op">instruction code</span> and the <span class="ad">address</span>. Bonsai has no load instruction, so its example adds 1 to cell 5.</p>
+  <table class="list">
+    <thead><tr><th>Machine</th><th>Known from</th><th>Assembly</th><th>In memory</th><th>Cells</th></tr></thead>
     <tbody>
-      <tr><td>Little Man Computer</td><td>The classroom model with mailboxes</td><td>3 decimal digits</td><td>100</td></tr>
-      <tr><td>MARIE</td><td>The textbook by Null and Lobur</td><td>16 bits, in hex</td><td>4096</td></tr>
-      <tr><td>Johnny</td><td>The German school simulator</td><td>5 decimal digits</td><td>1000</td></tr>
-      <tr><td>CARDIAC</td><td>The cardboard computer of Bell Labs</td><td>A sign and 3 decimal digits</td><td>100</td></tr>
-      <tr><td>SAP-1</td><td>The breadboard computer of Ben Eater</td><td>8 bits, in hex</td><td>16</td></tr>
-      <tr><td>Bonsai</td><td>Johnny with five instructions: INC, DEC, JMP, TST, HLT</td><td>5 decimal digits</td><td>1000</td></tr>
-      <tr><td>Standard</td><td>A plain machine to start with</td><td>16 bits, in hex</td><td>256</td></tr>
+      <tr><th>Little Man Computer</th><td>OCR A level computer science, and many first courses</td><td>LDA 05</td><td><span class="op">5</span><span class="ad">05</span></td><td>100</td></tr>
+      <tr><th>MARIE</th><td>The textbook by Linda Null and Julia Lobur</td><td>Load 005</td><td><span class="op">1</span><span class="ad">005</span></td><td>4096</td></tr>
+      <tr><th>Johnny</th><td>Peter Dauscher's simulator for German schools</td><td>TAKE 005</td><td><span class="op">01</span><span class="ad">005</span></td><td>1000</td></tr>
+      <tr><th>Bonsai</th><td>Johnny, cut down to five instructions</td><td>INC 005</td><td><span class="op">01</span><span class="ad">005</span></td><td>1000</td></tr>
+      <tr><th>CARDIAC</th><td>The cardboard computer of Bell Labs, 1968</td><td>CLA 05</td><td><span class="op">1</span><span class="ad">05</span></td><td>100</td></tr>
+      <tr><th>SAP-1</th><td>Albert Malvino's book, and Ben Eater's breadboard build</td><td>LDA 5</td><td><span class="op">1</span><span class="ad">5</span></td><td>16</td></tr>
+      <tr><th>Standard</th><td>Made for this simulator: a plain 16-bit machine in hex</td><td>LOAD 05</td><td><span class="op">01</span><span class="ad">05</span></td><td>256</td></tr>
     </tbody>
   </table>
-  </div>
-  <p>Each machine keeps its own program, so a change of machine loses nothing. A set can also be changed: rename instructions, edit their micro steps, or set the number base, the digits and the size of the memory.</p>
+  <p>Files made in Johnny (<code>.ram</code>, <code>.mc</code>) and in MARIE's own simulator (<code>.mas</code>) open here too.</p>
 </section>
 
-<section class="two" id="exercises">
+<section class="wrap inside">
   <div>
-    <h2>21 exercises that check the answer</h2>
-    <p>From printing a number to sorting three. Check runs the program through each case and says what went wrong: <q>printed 18 instead of 42</q>, or <q>still running after 100000 instructions</q>.</p>
-    <p>A teacher can write more in one JSON file and open it in the simulator. The Guide tab describes the format, with a sample.</p>
+    <h2>Buses and the control unit</h2>
+    <p>The Advanced button shows what happens inside one instruction. Here Johnny is halfway through SAVE. The address 012 has just gone onto the address bus, and the accumulator comes next.</p>
+    <p>Each of these small steps also has its own button. A class can run the machine by hand, or record a new instruction and use it in a program.</p>
   </div>
-  <img src="img/exercises.png" width="856" height="562" alt="The exercise Add two numbers: a program that subtracts gets one of three cases right">
+  <a class="larger" href="img/control-unit-light.webp"><picture>
+    <source srcset="img/control-unit-dark.webp" media="(prefers-color-scheme: dark)">
+    <img src="img/control-unit-light.webp" width="2360" height="1480" loading="lazy" alt="The advanced view of Johnny: memory, registers, control unit and CPU between the address bus and the data bus">
+  </picture></a>
 </section>
 
-<section>
-  <h2>Down to the control signals</h2>
-  <p>The advanced view shows both buses and the control unit. Each instruction is a list of micro steps, such as <code>pc-&gt;ab</code> and <code>ram-&gt;db</code>. Step through them one at a time, or drive the machine by hand and record a new instruction.</p>
-  <img src="img/control-unit.png" width="1602" height="982" loading="lazy" alt="The Johnny machine on one micro step of SAVE, with the address bus, the data bus and the control unit">
-  <p>Files from other simulators open as they are: Johnny's <code>.ram</code> programs and <code>.mc</code> microcode, and MARIE's <code>.mas</code>. Programs save as <code>.asm</code>, <code>.mas</code>, <code>.ram</code> or JSON.</p>
-</section>
-
-<section id="install">
-  <h2>As a desktop program</h2>
-  <p>The same simulator is a native program for Linux, Windows and macOS. It also runs programs from the command line. It is built from source with <a href="https://rustup.rs">Rust</a>:</p>
+<section class="wrap desktop" id="desktop">
+  <h2>Desktop version</h2>
+  <div>
+    <p>The same program for Linux, Windows and macOS. It works offline and has the command for marking. There is no installer yet: it is built from source with <a href="https://rustup.rs">Rust</a>.</p>
 <pre>git clone https://github.com/MattFor/von-neumann-machine-simulator
 cd von-neumann-machine-simulator
 cargo install --path . --locked</pre>
-  <p>Free under the MIT licence, by MattFor and Krisuniooo. Bug reports and ideas are welcome on <a href="https://github.com/MattFor/von-neumann-machine-simulator/issues">GitHub</a>.</p>
+  </div>
 </section>
 </main>
 
-<footer>
-  <a href="https://github.com/MattFor/von-neumann-machine-simulator">GitHub</a>
-  <a href="https://codeberg.org/MattFor/von-neumann-machine-simulator">Codeberg</a>
-  <a href="https://mattfor.com/projects/von-neumann-machine-simulator">Project page</a>
-  <a href="https://mattfor.com">mattfor.com</a>
+<footer class="chart">
+  <div class="wrap">
+    <div>
+      <h2>Support the simulator</h2>
+      <p>It is free, open source under the MIT licence, and has no ads. <a href="https://mattfor.com">MattFor</a> and <a href="https://github.com/Krisuniooo">Krisuniooo</a> make it. Donations on Ko-fi help to keep it going.</p>
+      <a class="open" href="https://ko-fi.com/mattfor">Support MattFor on Ko-fi</a>
+    </div>
+    <ul>
+      <li><a href="/run/">Open the simulator</a></li>
+      <li><a href="https://github.com/MattFor/von-neumann-machine-simulator/issues">Report a mistake or ask for a feature</a></li>
+      <li><a href="https://github.com/MattFor/von-neumann-machine-simulator">Source code on GitHub</a></li>
+      <li><a href="https://codeberg.org/MattFor/von-neumann-machine-simulator">Source code on Codeberg</a></li>
+    </ul>
+  </div>
 </footer>
-<script src="lmc.js"></script>
+<script src="cpu.js"></script>
 </body>
 </html>
