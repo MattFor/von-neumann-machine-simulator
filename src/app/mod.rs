@@ -359,7 +359,6 @@ mod tests {
             .collect()
     }
 
-    // An emptied fetch makes Step do nothing, which the Machine tab would otherwise not explain.
     #[test]
     fn a_page_smaller_than_the_smallest_window_is_zoomed_out_until_it_fits() {
         let mut app = VnmApp {
@@ -398,6 +397,7 @@ mod tests {
         assert_eq!(app.zoom, 1.5);
     }
 
+    // An emptied fetch makes Step do nothing, which the Machine tab would otherwise not explain.
     #[test]
     fn a_set_that_fails_its_check_says_why_in_the_status_bar() {
         let mut app = VnmApp {
