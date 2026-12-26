@@ -5,7 +5,7 @@ use crate::app::gui_state::{PRESETS, preset_of};
 use crate::machine::{DataEncoding, Machine, MicroOp, PcOverflow, UnknownCode};
 
 // The quick start, then "The machine", which describes the loaded one, then the rest.
-const SECTIONS: [(&str, &str); 12] = [
+const SECTIONS: [(&str, &str); 13] = [
     (
         "Quick start",
         "The app opens with a small program in the memory. Press Run (F5) to watch it or Step \
@@ -161,9 +161,9 @@ const SECTIONS: [(&str, &str); 12] = [
          mnemonics of an instruction set, like LOAD 1F. The file does not say which, so it \
          opens on the loaded machine if it fits there, else on the one it fits best. A file \
          with mistakes opens on the Assembly tab. Mnemonics can be in any case. Numbers are in \
-         the machine's radix, hex on the Standard machine and \
-         decimal on Johnny; 0x in front makes a number hex. 0b and 0d make it binary or \
-         decimal where B and D are not digits of the machine, so 0B05 stays hex on MARIE.\n\n\
+         the machine's radix, hex on the Standard machine and decimal on Johnny; 0x in front \
+         makes a number hex. 0b and 0d make it binary or decimal where B and D are not digits \
+         of the machine, so 0B05 stays hex on MARIE.\n\n\
          Comments start with ;, # or / (MARIE's). A name with : or , after it at the start of \
          a line is a label, and can stand in for a number. A label is letters, digits and _, \
          not starting with a digit. Like in the Little Man Computer, a \
@@ -183,6 +183,14 @@ const SECTIONS: [(&str, &str); 12] = [
          Files ending in .mas are MARIE's own: Open reads them in MARIE's mnemonics, \
          whatever machine is loaded, and switches to MARIE. Saving under .mas writes a MARIE \
          program that way.",
+    ),
+    (
+        "In the browser",
+        "The app also runs in a browser, at mattfor.com/apps/von-neumann-machine-simulator. \
+         Programs run on your own computer there too. Save has a menu with the kinds of file, \
+         and the file goes to the downloads. The browser remembers your programs until its \
+         data for the site is erased, so save what you want to keep. F5 and Ctrl+R run and \
+         reset the program: to reload the page, use the browser's button.",
     ),
     (
         "Machines",

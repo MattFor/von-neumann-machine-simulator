@@ -1,7 +1,7 @@
 use egui::containers::menu::{MenuButton, MenuConfig};
 use egui::{Key, KeyboardShortcut, Modifiers, PopupCloseBehavior, Ui};
 
-use super::gui_state::{AppState, MAX_SPEED, MIN_SPEED, PRESETS};
+use super::gui_state::{AppState, MAX_SPEED, MIN_SPEED, PRESETS, PROGRAM_FILES};
 use crate::gui::action;
 use crate::program::EXAMPLES;
 
@@ -12,6 +12,28 @@ const STEP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F10);
 const BACK: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F9);
 const RESTART: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F6);
 const RESET: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::R);
+
+// A menu of the kinds of file something can be saved as.
+pub fn kind_menu(ui: &mut Ui, label: &str, hint: &str, kinds: &[(&str, &str)]) -> Option<usize> {
+    let menu = ui.menu_button(label, |ui| {
+        let mut picked = None;
+
+        for (index, (kind, extension)) in kinds.iter().enumerate() {
+            if ui
+                .button(format!("{kind} (.{extension})"))
+                .on_hover_text("Goes to the downloads of the browser")
+                .clicked()
+            {
+                picked = Some(index);
+            }
+        }
+
+        picked
+    });
+
+    menu.response.on_hover_text(hint);
+    menu.inner.flatten()
+}
 
 pub fn show(ui: &mut Ui, state: &mut AppState) {
     ui.horizontal_wrapped(|ui| {
@@ -25,7 +47,21 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             state.open_program();
         }
 
-        if action(
+        // The browser cannot ask for a name that ends in the kind of file.
+        if cfg!(target_arch = "wasm32") {
+            if ui.input_mut(|input| input.consume_shortcut(&SAVE)) {
+                state.save_program();
+            }
+
+            let hint = format!(
+                "Download the program as a file. {} takes the usual kind of the tab",
+                ui.ctx().format_shortcut(&SAVE)
+            );
+
+            if let Some(kind) = kind_menu(ui, "Save", &hint, &PROGRAM_FILES) {
+                state.save_program_as(kind);
+            }
+        } else if action(
             ui,
             true,
             "Save",
