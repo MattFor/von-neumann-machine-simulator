@@ -181,6 +181,26 @@ impl Exercise {
             return Err(format!("this machine has no cell {}", format.text((*cell).into(), 1)));
         }
 
+        // A number cut to fit, or one a fixed cell drops, would fail a right program.
+        let holds = machine.instruction_set.values();
+
+        if let Some((cell, value)) = case
+            .before
+            .iter()
+            .chain(&case.after)
+            .find(|(_, value)| !holds.contains(value))
+        {
+            let (cell, min, max) = (format.operand_text((*cell).into()), holds.start(), holds.end());
+
+            return Err(format!("cell {cell} cannot hold {value} on this machine: {min} to {max} fit"));
+        }
+
+        if let Some((cell, _)) = case.before.iter().find(|(cell, _)| machine.is_fixed((*cell).into())) {
+            let cell = format.operand_text((*cell).into());
+
+            return Err(format!("cell {cell} is fixed on this machine, so it cannot be set"));
+        }
+
         for &(cell, value) in &case.before {
             machine.edit(cell.into(), format.word(value));
         }
@@ -341,6 +361,37 @@ mod tests {
             exercise.check(&program("HLT", InstructionSet::lmc())),
             [Err("this machine has no cell 100".to_string())]
         );
+    }
+
+    // A number cut to fit, or dropped by a fixed cell, once failed right programs.
+    #[test]
+    fn a_case_the_machine_cannot_hold_says_so() {
+        for (cases, set, message) in [
+            (
+                r#"{"before": [[50, 5000]]}"#,
+                InstructionSet::lmc(),
+                "cell 50 cannot hold 5000 on this machine: -999 to 999 fit",
+            ),
+            (
+                r#"{"after": [[14, -1]]}"#,
+                InstructionSet::sap1(),
+                "cell E cannot hold -1 on this machine: 0 to 255 fit",
+            ),
+            (
+                r#"{"before": [[0, 5]]}"#,
+                InstructionSet::cardiac(),
+                "cell 00 is fixed on this machine, so it cannot be set",
+            ),
+        ] {
+            let text = format!(r#"{{"title": "A", "task": "", "cases": [{cases}]}}"#);
+            let halts = Program::from_machine("x".to_string(), &Machine::new());
+            let program = Program {
+                instruction_set: Some(set),
+                ..halts
+            };
+
+            assert_eq!(parse(&text).unwrap()[0].check(&program), [Err(message.to_string())]);
+        }
     }
 
     // A program for each bundled exercise, so that every case has a right answer.
