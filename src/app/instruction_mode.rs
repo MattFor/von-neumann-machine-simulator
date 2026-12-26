@@ -1,6 +1,7 @@
 use egui::Ui;
 
-use super::gui_state::{AppState, PRESETS};
+use super::controls::kind_menu;
+use super::gui_state::{AppState, PRESETS, SET_FILES};
 use crate::machine::Definition;
 
 pub fn show(ui: &mut Ui, state: &mut AppState) {
@@ -16,7 +17,16 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             state.open_instruction_set();
         }
 
-        if ui
+        if cfg!(target_arch = "wasm32") {
+            if let Some(kind) = kind_menu(
+                ui,
+                "Save Set",
+                "Download this instruction set, micro steps included",
+                &SET_FILES,
+            ) {
+                state.save_set_as(kind);
+            }
+        } else if ui
             .button("Save Set")
             .on_hover_text(
                 "Save this instruction set, micro steps included, to a file: JSON, or a Johnny \
@@ -24,7 +34,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             )
             .clicked()
         {
-            state.save_instruction_set();
+            state.save_set_as(0);
         }
 
         ui.separator();

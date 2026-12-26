@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>Von Neumann Machine Simulator</title>
+    <meta name="description" content="Write assembly for the Little Man Computer, MARIE, Johnny, CARDIAC and SAP-1 and watch it run, step by step.">
+    <style>
+        html, body { margin: 0; height: 100%; overflow: hidden; background: #15161a; color: #d5d7dc; font: 16px/1.5 system-ui, sans-serif; }
+        canvas { display: block; width: 100%; height: 100%; outline: none; }
+        #message { position: absolute; margin: 2rem; max-width: 40rem; }
+        @media (prefers-color-scheme: light) { html, body { background: #eef0f4; color: #202329; } }
+    </style>
+    <script type="module" src="BUILD/start.js"></script>
+</head>
+<body>
+    <p id="message">Loading the simulator.</p>
+    <noscript><style>#message { display: none; }</style>The simulator needs JavaScript.</noscript>
+    <canvas id="simulator"></canvas>
+</body>
+</html>

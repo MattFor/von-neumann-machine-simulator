@@ -1,11 +1,10 @@
-use std::fs;
 use std::ops::RangeInclusive;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use super::{DataEncoding, Format, UnknownCode};
-use crate::utilities::read_text;
+use crate::utilities::{read_text, write_text};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Opcode {
@@ -890,9 +889,7 @@ impl InstructionSet {
             serde_json::to_string_pretty(self)?
         };
 
-        fs::write(path, text)?;
-
-        Ok(())
+        write_text(path, &text)
     }
 }
 
@@ -1226,6 +1223,7 @@ impl Default for InstructionSet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn load(name: &str, text: &str) -> anyhow::Result<InstructionSet> {
         let path = crate::utilities::temp_path(&format!("set-{name}"));

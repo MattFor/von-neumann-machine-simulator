@@ -27,6 +27,11 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
 
+      - name: Clippy for the browser
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
+
   test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
