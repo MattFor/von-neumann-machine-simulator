@@ -227,11 +227,15 @@ impl VnmApp {
 
                 let message = &self.state.status_message;
 
-                if message.starts_with("Could not") {
-                    ui.colored_label(ui.visuals().error_fg_color, message);
-                    ui.separator();
-                } else if !message.is_empty() {
-                    ui.label(message);
+                // One too long for the window ends in ... and shows whole when hovered over.
+                if !message.is_empty() {
+                    let mut text = egui::RichText::new(message);
+
+                    if message.starts_with("Could not") {
+                        text = text.color(ui.visuals().error_fg_color);
+                    }
+
+                    ui.add(egui::Label::new(text).truncate());
                     ui.separator();
                 }
 
