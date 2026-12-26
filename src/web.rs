@@ -12,8 +12,8 @@ use crate::app::gui_state::AppState;
 
 pub type Open = fn(&mut AppState, &Path);
 
-// Its name and what is in it.
-type Content = (PathBuf, Vec<u8>);
+// Its name, and what is in it or why that could not be read.
+type Content = (PathBuf, Result<Vec<u8>, String>);
 
 thread_local! {
     static ARRIVED: RefCell<Vec<(Open, Content)>> = RefCell::default();
@@ -23,7 +23,7 @@ thread_local! {
     static CONTEXT: RefCell<Option<egui::Context>> = const { RefCell::new(None) };
 }
 
-fn arrive(open: Open, path: PathBuf, bytes: Vec<u8>) {
+fn arrive(open: Open, path: PathBuf, bytes: Result<Vec<u8>, String>) {
     ARRIVED.with_borrow_mut(|arrived| arrived.push((open, (path, bytes))));
     CONTEXT.with_borrow(|context| {
         if let Some(context) = context {
@@ -39,7 +39,7 @@ pub fn pick(name: &str, extensions: &[&str], open: Open) {
 
     wasm_bindgen_futures::spawn_local(async move {
         if let Some(file) = picked.await {
-            arrive(open, file.file_name().into(), file.read().await);
+            arrive(open, file.file_name().into(), Ok(file.read().await));
         }
     });
 }
@@ -50,9 +50,12 @@ pub fn open_arrived(context: &egui::Context, state: &mut AppState) {
 
     for file in context.input(|input| input.raw.dropped_files.clone()) {
         wasm_bindgen_futures::spawn_local(async move {
-            if let Ok(bytes) = file.bytes_async().await {
-                arrive(AppState::open, file.path().to_path_buf(), bytes);
-            }
+            let bytes = file
+                .bytes_async()
+                .await
+                .map_err(|_| "the browser cannot read it".to_string());
+
+            arrive(AppState::open, file.path().to_path_buf(), bytes);
         });
     }
 
@@ -67,7 +70,7 @@ pub fn open_arrived(context: &egui::Context, state: &mut AppState) {
 
 pub fn read(path: &Path) -> anyhow::Result<Vec<u8>> {
     OPENING.with_borrow(|opening| match opening {
-        Some((name, bytes)) if name == path => Ok(bytes.clone()),
+        Some((name, bytes)) if name == path => bytes.clone().map_err(anyhow::Error::msg),
         _ => Err(anyhow::anyhow!("no such file")),
     })
 }
