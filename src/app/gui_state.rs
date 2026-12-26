@@ -6,6 +6,7 @@ use crate::machine::InstructionSet;
 use crate::machine::Machine;
 use crate::program::{EXAMPLES, Example, Program, has_extension, is_ram};
 use crate::utilities::read_text;
+use serde_json::Value;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -584,9 +585,13 @@ impl AppState {
     // Leaves out what no longer loads. A program whose set fails its check, as one left half
     // edited, gets the machine's own set back.
     fn restore_programs(&mut self, saved: &str) {
-        let programs: Vec<(usize, Program)> = serde_json::from_str(saved).unwrap_or_default();
+        let programs: Vec<(usize, Value)> = serde_json::from_str(saved).unwrap_or_default();
 
-        for (preset, mut program) in programs {
+        for (preset, program) in programs {
+            let Ok(mut program) = serde_json::from_value::<Program>(program) else {
+                continue;
+            };
+
             if preset < PRESETS.len() && program.check().is_err() {
                 program.instruction_set = Some(InstructionSet::presets()[preset].clone());
             }
@@ -1055,6 +1060,24 @@ mod tests {
             "{}",
             state.status_message
         );
+    }
+
+    #[test]
+    fn a_saved_program_that_no_longer_loads_leaves_the_others() {
+        let mut state = AppState::new();
+        state.load_first_example();
+        state.pick(3);
+        state.pick(4);
+        // As from a version with an instruction this one does not know.
+        let saved = state.saved_programs().replacen("\"Nop\"", "\"Newer\"", 1);
+
+        let mut next = AppState::new();
+        next.restore(Some(&saved), Some(3));
+
+        assert_eq!(next.others.iter().filter(|(preset, ..)| *preset == 4).count(), 1);
+        assert_eq!(next.program_name.as_deref(), Some("Countdown"));
+        assert_eq!(next.machine.instruction_set, InstructionSet::lmc());
+        assert_eq!(next.preset, 3);
     }
 
     #[test]
