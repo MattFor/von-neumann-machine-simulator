@@ -259,7 +259,7 @@ fn check(options: Options) -> anyhow::Result<i32> {
             Err(error) => {
                 wrong += 1;
 
-                format!("FAIL  {}", format!("{error:#}").replace('\n', "; "))
+                format!("FAIL  {error:#}")
             }
 
             Ok((results, format)) => {
@@ -284,7 +284,7 @@ fn check(options: Options) -> anyhow::Result<i32> {
             }
         };
 
-        print(io::stdout(), line);
+        print(io::stdout(), line.replace('\n', "; "));
     }
 
     print(
@@ -361,10 +361,26 @@ fn print_output(machine: &mut Machine) {
     }
 }
 
+// Lines quote names and text from files others wrote. An escape code in one would reach the
+// terminal, where it could draw `ok` over a FAIL, so control characters are spelled out.
+fn spelled_out(line: impl Display) -> String {
+    let mut text = String::new();
+
+    for c in line.to_string().chars() {
+        if c.is_control() && !matches!(c, '\n' | '\t') {
+            text.extend(c.escape_default());
+        } else {
+            text.push(c);
+        }
+    }
+
+    text
+}
+
 // A reader that went away, as `| head` does, ends the run with the 128 + SIGPIPE of other tools.
 // Any other failure, like a full disk, is said on stderr if that still works.
 fn print(mut out: impl Write, line: impl Display) {
-    if let Err(error) = writeln!(out, "{line}") {
+    if let Err(error) = writeln!(out, "{}", spelled_out(line)) {
         if error.kind() == ErrorKind::BrokenPipe {
             std::process::exit(141);
         }

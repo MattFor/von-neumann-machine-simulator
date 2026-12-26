@@ -732,6 +732,27 @@ fn check_marks_every_program_and_says_what_was_wrong() {
     assert_eq!((all_right, right), (format!("ok    {ADD}: all 3 cases\n"), 0));
 }
 
+// Escape codes in a program could erase its FAIL and draw an ok in its place.
+#[test]
+fn a_program_cannot_write_its_own_mark() {
+    let forged = temp("forged.asm");
+    fs::write(&forged, "HLT\n\x1b[2K\x1b[1Gok\x1b[4Cforged.asm:\x1b[1Call\x1b[8m\n\u{9b}2K").unwrap();
+
+    let exercises = "assets/exercises.json";
+    let (stdout, stderr, code) =
+        call(&["check", exercises, &forged, "--exercise", "2", "--machine", "lmc"]);
+    let (_, error, _) = run(&[&forged, "--machine", "lmc"]);
+
+    fs::remove_file(&forged).unwrap();
+
+    assert!(stdout.starts_with(&format!("FAIL  {forged}: line 2: \\u{{1b}}[2K")), "{stdout}");
+    assert_eq!((stdout.lines().count(), code), (1, 4), "{stdout}");
+
+    for text in [stdout, stderr, error] {
+        assert!(!text.contains(|c: char| c.is_control() && c != '\n'), "{text:?}");
+    }
+}
+
 #[test]
 fn check_needs_to_know_which_exercise() {
     for (args, message) in [
