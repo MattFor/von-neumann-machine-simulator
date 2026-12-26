@@ -15,11 +15,12 @@ CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RE
     CARGO_PROFILE_RELEASE_PANIC=abort CARGO_PROFILE_RELEASE_STRIP=true \
     cargo build --release --locked --target wasm32-unknown-unknown
 
+built=${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release
 out=target/web
 rm -rf "$out"
 mkdir -p "$out/build"
 wasm-bindgen --target web --no-typescript --out-name simulator --out-dir "$out/build" \
-    target/wasm32-unknown-unknown/release/von-neumann-machine-simulator.wasm
+    "$built/von-neumann-machine-simulator.wasm"
 cp web/start.js "$out/build/"
 
 build=$(cat "$out"/build/* | sha256sum | cut -c1-12)
