@@ -91,6 +91,10 @@ fn parse(args: &[String]) -> anyhow::Result<Options> {
         Some("run") => (Command::Run, 1..=1, "run <file>"),
         Some("convert") => (Command::Convert, 2..=2, "convert <in> <out>"),
         Some("check") => (Command::Check, 2..=usize::MAX, "check <exercises> <file>..."),
+        Some(file) if Path::new(file).is_file() => anyhow::bail!(
+            "the window opens {file} only by itself; to do more with it, start with run, convert \
+             or check"
+        ),
         Some(file) if !file.starts_with('-') && Path::new(file).extension().is_some() => {
             anyhow::bail!("there is no file {file}")
         }

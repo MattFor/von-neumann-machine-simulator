@@ -768,6 +768,8 @@ fn check_needs_to_know_which_exercise() {
         ),
         (&["check", ADD, ADD], "expected"),
         (&["nothing.asm"], "there is no file nothing.asm"),
+        (&[ADD, "--machine", "lmc"], "opens tests/programs/lmc-add.asm only by itself"),
+        (&[ADD, ADD], "only by itself"),
     ] {
         let (stdout, stderr, code) = call(args);
 
