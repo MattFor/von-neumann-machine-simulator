@@ -629,13 +629,22 @@ impl AppState {
     }
 
     // A file dropped on the window or named on the command line: a program, an instruction set
-    // or exercises. The three share .json, and each refuses the files of the others.
+    // or exercises. The three share .json and are told apart by their fields, not by which of
+    // them loads, so that a mistake in a file is reported as what the file is.
     pub fn open(&mut self, path: &Path) {
-        if has_extension(path, "mc")
-            || has_extension(path, "json") && InstructionSet::load(path).is_ok()
-        {
+        let json: Value = if has_extension(path, "json") {
+            read_text(path)
+                .ok()
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or_default()
+        } else {
+            Value::Null
+        };
+        let has = |field: &str| json.get(field).is_some();
+
+        if has_extension(path, "mc") || has("definitions") {
             self.open_set_at(path);
-        } else if has_extension(path, "json") && exercise::load(path).is_ok() {
+        } else if json.is_array() || has("cases") || has("task") {
             self.open_exercises_at(path);
         } else {
             self.open_program_at(path);
@@ -1229,6 +1238,31 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert_eq!((state.preset, state.mode), (4, UiMode::Assembly));
         assert_eq!(state.source.outcome(&InstructionSet::marie()).as_ref().err().unwrap().len(), 1);
+
+        // A mistake in a JSON file is reported as what the file is, not as a broken program.
+        for (text, message) in [
+            (
+                r#"[{"title": "A", "task": "", "cases": [{"ouput": [1]}]}]"#,
+                "Could not open exercises: exercise 1: unknown field `ouput`",
+            ),
+            (
+                r#"{"title": "A", "task": ""}"#,
+                "Could not open exercises: exercise 1: missing field `cases`",
+            ),
+            (
+                r#"{"name": "A", "definitions": [{"code": 300, "mnemonic": "X", "opcode": "Nop"}]}"#,
+                "Could not load instruction set: instruction codes must be between 0 and 255",
+            ),
+            (r#"{"name": "A", "memory": []}"#, "Could not load program: missing field"),
+            ("{", "Could not load program: EOF"),
+        ] {
+            let path = temp_path("mistake.json");
+            std::fs::write(&path, text).unwrap();
+            state.open(&path);
+            std::fs::remove_file(&path).unwrap();
+
+            assert!(state.status_message.starts_with(message), "{}", state.status_message);
+        }
     }
 
     #[test]
