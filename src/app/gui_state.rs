@@ -276,8 +276,10 @@ impl AppState {
 
         // The same program with a line changed: its breakpoints stay.
         let breakpoints = std::mem::take(&mut self.machine.breakpoints);
+        let ahead = self.machine.take_sent_ahead();
         program.apply(&mut self.machine);
         self.machine.breakpoints = breakpoints;
+        self.machine.input = ahead;
 
         self.status_message = "Assembled into the memory".to_string();
 
@@ -985,6 +987,46 @@ mod tests {
             assert!(state.machine.halted && !state.running);
             assert_eq!(state.machine.output, "5\n4\n3\n2\n1\n");
         }
+    }
+
+    // They were dropped, and the program waited for them again.
+    #[test]
+    fn numbers_sent_after_a_halt_are_read_by_the_next_run() {
+        let mut state = AppState::new();
+        state.switch(3);
+        state.go(UiMode::Assembly);
+        state.source.text = "INP\nOUT\nHLT".to_string();
+        state.run_or_pause();
+
+        // 6 is left over from the first run, and is not for the second.
+        for value in [5, 6] {
+            state.machine.push_input(value);
+        }
+
+        for (text, sent, output) in [
+            ("INP\nOUT\nHLT", 7, "5\n"),
+            ("INP\nOUT\nHLT ; the same program", 8, "7\n"),
+            ("INP\nOUT\nOUT\nHLT", 9, "8\n"),
+        ] {
+            state.machine.run_steps(10);
+            state.sync_running();
+            assert_eq!((state.machine.halted, state.machine.output.as_str()), (true, output));
+
+            state.source.text = text.to_string();
+            state.machine.push_input(sent);
+            state.run_or_pause();
+            assert_eq!(state.machine.input, [sent], "{text}");
+        }
+
+        // Read by hand while halted, there is nothing left to keep. Reset drops the rest.
+        state.machine.run_steps(10);
+        state.machine.push_input(1);
+        state.machine.manual(crate::machine::MicroOp::Input);
+        state.machine.restart();
+        assert!(state.machine.input.is_empty());
+        state.machine.push_input(2);
+        state.reset();
+        assert!(state.machine.input.is_empty());
     }
 
     #[test]

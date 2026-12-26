@@ -174,6 +174,9 @@ pub struct Machine {
     pub input: VecDeque<i32>,
     pub output: String,
 
+    // How many values at the end of the queue were sent after the halt, so for the next run.
+    sent_ahead: usize,
+
     // Finished since Reset, and the last ones of them, oldest first.
     pub instructions: u64,
     pub trace: VecDeque<Traced>,
@@ -218,6 +221,7 @@ impl Machine {
 
             input: VecDeque::new(),
             output: String::new(),
+            sent_ahead: 0,
 
             instructions: 0,
             trace: VecDeque::new(),
@@ -249,6 +253,7 @@ impl Machine {
 
         self.input.clear();
         self.output.clear();
+        self.sent_ahead = 0;
         self.history.clear();
 
         self.instructions = 0;
@@ -257,8 +262,18 @@ impl Machine {
 
     // Reset, with the cells the run changed back to the words they were loaded or typed with.
     pub fn restart(&mut self) {
+        let ahead = self.take_sent_ahead();
         self.memory.clone_from(&self.original);
         self.reset();
+        self.input = ahead;
+    }
+
+    // The input sent after the halt; what the run before it left unread stays behind.
+    pub fn take_sent_ahead(&mut self) -> VecDeque<i32> {
+        let left = self.input.len().saturating_sub(self.sent_ahead);
+        self.sent_ahead = 0;
+
+        self.input.split_off(left)
     }
 
     pub fn load(&mut self, words: &[i32]) {
@@ -438,6 +453,8 @@ impl Machine {
         self.previous = undo.previous;
         self.last_op = undo.last_op;
         self.halted = undo.halted;
+        // Before the halt again, the run it is in reads what was sent after it.
+        self.sent_ahead = 0;
         // With input sent since, IN no longer waits; Run would skip a machine that did.
         self.waiting = undo.waiting && self.input.is_empty();
         self.executing = undo.executing;
@@ -467,6 +484,7 @@ impl Machine {
 
     pub fn push_input(&mut self, value: i32) {
         self.input.push_back(value);
+        self.sent_ahead += usize::from(self.halted);
         self.waiting = false;
     }
 
