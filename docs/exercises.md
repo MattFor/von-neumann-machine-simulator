@@ -42,7 +42,7 @@ Write a JSON file with one exercise or a list of them:
 | `title`     | The name in the list and for `--exercise`                 |
 | `task`      | What to do                                                |
 | `machine`   | A name `--machine` takes. Leave it out for any machine    |
-| `max_steps` | The most instructions a case may take, 100000 if left out |
+| `max_steps` | The most instructions a case may take, 100000 if left out, at most 10000000 |
 | `cases`     | What the program is given and what must come out          |
 
 A case has any of these fields. A misspelled field is an error, so it cannot pass unnoticed.

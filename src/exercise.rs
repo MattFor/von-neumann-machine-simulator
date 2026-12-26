@@ -41,6 +41,9 @@ fn most_steps() -> usize {
     100_000
 }
 
+// Check runs in the window's own thread, so a program that never halts must not hold it for long.
+const STEP_LIMIT: usize = 10_000_000;
+
 // A file holds one exercise or a list of them.
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -76,6 +79,11 @@ fn parse(text: &str) -> anyhow::Result<Vec<Exercise>> {
             anyhow::ensure!(
                 !exercise.cases.is_empty(),
                 "exercise {number} has no cases to check"
+            );
+
+            anyhow::ensure!(
+                (1..=STEP_LIMIT).contains(&exercise.max_steps),
+                "exercise {number}: max_steps must be between 1 and {STEP_LIMIT}"
             );
 
             if let Some(name) = &exercise.machine {
@@ -408,6 +416,10 @@ mod tests {
             (
                 r#"{"title": "A", "task": "", "cases": []}"#,
                 "exercise 1 has no cases to check",
+            ),
+            (
+                r#"{"title": "A", "task": "", "max_steps": 18446744073709551615, "cases": [{}]}"#,
+                "exercise 1: max_steps must be between 1 and 10000000",
             ),
             (
                 r#"[{"title": "A", "task": "", "machine": "PDP", "cases": [{}]}]"#,
