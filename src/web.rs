@@ -9,6 +9,7 @@ use eframe::web_sys::{self, js_sys};
 
 use crate::app::VnmApp;
 use crate::app::gui_state::AppState;
+use crate::utilities::{FILE_LIMIT, TOO_LARGE};
 
 pub type Open = fn(&mut AppState, &Path);
 
@@ -23,13 +24,28 @@ thread_local! {
     static CONTEXT: RefCell<Option<egui::Context>> = const { RefCell::new(None) };
 }
 
-fn arrive(open: Open, path: PathBuf, bytes: Result<Vec<u8>, String>) {
-    ARRIVED.with_borrow_mut(|arrived| arrived.push((open, (path, bytes))));
+async fn arrive(open: Open, file: web_sys::File) {
+    let content = (file.name().into(), content_of(&file).await);
+
+    ARRIVED.with_borrow_mut(|arrived| arrived.push((open, content)));
     CONTEXT.with_borrow(|context| {
         if let Some(context) = context {
             context.request_repaint();
         }
     });
+}
+
+// Refused before it is read when too large: a wrong pick must not fill the memory.
+async fn content_of(file: &web_sys::File) -> Result<Vec<u8>, String> {
+    if file.size() > FILE_LIMIT as f64 {
+        return Err(TOO_LARGE.to_string());
+    }
+
+    match wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
+        Ok(buffer) => Ok(js_sys::Uint8Array::new(&buffer).to_vec()),
+        // Such as a folder.
+        Err(_) => Err("the browser cannot read it".to_string()),
+    }
 }
 
 pub fn pick(name: &str, extensions: &[&str], open: Open) {
@@ -39,7 +55,7 @@ pub fn pick(name: &str, extensions: &[&str], open: Open) {
 
     wasm_bindgen_futures::spawn_local(async move {
         if let Some(file) = picked.await {
-            arrive(open, file.file_name().into(), Ok(file.read().await));
+            arrive(open, file.inner().clone()).await;
         }
     });
 }
@@ -49,14 +65,9 @@ pub fn open_arrived(context: &egui::Context, state: &mut AppState) {
     CONTEXT.set(Some(context.clone()));
 
     for file in context.input(|input| input.raw.dropped_files.clone()) {
-        wasm_bindgen_futures::spawn_local(async move {
-            let bytes = file
-                .bytes_async()
-                .await
-                .map_err(|_| "the browser cannot read it".to_string());
-
-            arrive(AppState::open, file.path().to_path_buf(), bytes);
-        });
+        if let Some(file) = file.web_file() {
+            wasm_bindgen_futures::spawn_local(arrive(AppState::open, file.clone()));
+        }
     }
 
     for (open, content) in ARRIVED.take() {
