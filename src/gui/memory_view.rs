@@ -122,13 +122,19 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
         .data(|data| data.get_temp::<(f32, f32, usize)>(view_id))
         .unwrap_or((0.0, 0.0, cells));
 
-    // Follow the next instruction only when it moves, so manual scrolling still works. With more
-    // or fewer rows than last frame it waits a frame: the scroll area still has the old ones, and
-    // pulls back an offset past their end over the next frames.
+    // Follow the next instruction only when it moves, so manual scrolling still works, and in the
+    // first frame, as egui remembers how far the last launch was scrolled. With more or fewer
+    // rows than last frame it waits a frame: the scroll area still has the old ones, and pulls
+    // back an offset past their end over the next frames.
     let target = (shown_cells == cells)
         .then(|| {
             let pc_id = egui::Id::unique("memory_last_pc");
-            let moved = ui.data_mut(|data| std::mem::replace(data.get_temp_mut_or(pc_id, next), next)) != next;
+            let moved = ui.data_mut(|data| {
+                let last = data.get_temp(pc_id);
+                data.insert_temp(pc_id, next);
+
+                last != Some(next)
+            });
 
             // An address bus set by hand is shown once too.
             ui.data_mut(|data| data.remove_temp::<usize>(egui::Id::unique(SCROLL_TO)))
@@ -485,6 +491,23 @@ mod tests {
         machine.instruction_set = InstructionSet::johnny();
 
         assert!(shows(&ctx, &mut machine, "265"));
+    }
+
+    // egui remembers the scroll offset between launches, the app its programs: the next one opened
+    // on empty cells far below the program.
+    #[test]
+    fn a_new_launch_shows_the_next_instruction_wherever_the_last_one_was_scrolled() {
+        let ctx = egui::Context::default();
+        let mut machine = Machine::new();
+        machine.cpu.pc = 200;
+        assert!(shows(&ctx, &mut machine, "C8"));
+
+        for id in ["memory_last_pc", "memory_view"] {
+            ctx.data_mut(|data| data.remove::<usize>(egui::Id::unique(id)));
+            ctx.data_mut(|data| data.remove::<(f32, f32, usize)>(egui::Id::unique(id)));
+        }
+
+        assert!(shows(&ctx, &mut Machine::new(), "00"));
     }
 
     // Dragging the cell on the address bus across consecutive frames used to call request_discard
