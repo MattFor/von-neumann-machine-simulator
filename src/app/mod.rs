@@ -130,6 +130,12 @@ impl VnmApp {
         // The page at a zoom of 1.
         let shown = ctx.pixels_per_point() / ctx.native_pixels_per_point().unwrap_or(1.0);
         let room = ctx.content_rect().size() * shown / MIN_SIZE;
+
+        // A hidden page has no size, which would ask for a zoom of 0.
+        if room.min_elem() <= 0.0 {
+            return;
+        }
+
         let fitted = self.zoom.min(room.min_elem());
 
         // Rounding must not ask for a new frame forever.
@@ -368,13 +374,15 @@ mod tests {
         };
         let ctx = egui::Context::default();
 
-        // A phone upright, on its side, a big page, then a zoom picked there that a phone undoes.
+        // A phone upright, on its side, a big page, then a zoom picked there that a phone undoes,
+        // and a hidden page, which leaves the zoom alone.
         for (width, height, picked, expected) in [
             (390.0, 844.0, None, 390.0 / 854.0),
             (844.0, 390.0, None, 390.0 / 480.0),
             (1708.0, 960.0, None, 1.0),
             (1708.0, 960.0, Some(1.5), 1.5),
             (390.0, 844.0, None, 390.0 / 854.0),
+            (0.0, 0.0, None, 390.0 / 854.0),
             (1708.0, 960.0, None, 1.5),
         ] {
             if let Some(picked) = picked {
