@@ -2,7 +2,6 @@
 // kept here under its name while it is opened, and a saved file is a download.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use eframe::wasm_bindgen::{JsCast, JsValue};
@@ -13,16 +12,19 @@ use crate::app::gui_state::AppState;
 
 pub type Open = fn(&mut AppState, &Path);
 
+// Its name and what is in it.
+type Content = (PathBuf, Vec<u8>);
+
 thread_local! {
-    static FILES: RefCell<HashMap<PathBuf, Vec<u8>>> = RefCell::default();
-    static ARRIVED: RefCell<Vec<(Open, PathBuf)>> = RefCell::default();
+    static ARRIVED: RefCell<Vec<(Open, Content)>> = RefCell::default();
+    // The one being opened, for `read`.
+    static OPENING: RefCell<Option<Content>> = const { RefCell::new(None) };
     // To draw again once a file is read, which ends outside a frame.
     static CONTEXT: RefCell<Option<egui::Context>> = const { RefCell::new(None) };
 }
 
 fn arrive(open: Open, path: PathBuf, bytes: Vec<u8>) {
-    FILES.with_borrow_mut(|files| files.insert(path.clone(), bytes));
-    ARRIVED.with_borrow_mut(|arrived| arrived.push((open, path)));
+    ARRIVED.with_borrow_mut(|arrived| arrived.push((open, (path, bytes))));
     CONTEXT.with_borrow(|context| {
         if let Some(context) = context {
             context.request_repaint();
@@ -54,16 +56,20 @@ pub fn open_arrived(context: &egui::Context, state: &mut AppState) {
         });
     }
 
-    for (open, path) in ARRIVED.take() {
+    for (open, content) in ARRIVED.take() {
+        let path = content.0.clone();
+
+        OPENING.set(Some(content));
         open(state, &path);
-        FILES.with_borrow_mut(|files| files.remove(&path));
+        OPENING.take();
     }
 }
 
 pub fn read(path: &Path) -> anyhow::Result<Vec<u8>> {
-    FILES
-        .with_borrow(|files| files.get(path).cloned())
-        .ok_or_else(|| anyhow::anyhow!("no such file"))
+    OPENING.with_borrow(|opening| match opening {
+        Some((name, bytes)) if name == path => Ok(bytes.clone()),
+        _ => Err(anyhow::anyhow!("no such file")),
+    })
 }
 
 pub fn download(path: &Path, text: &str) -> anyhow::Result<()> {
