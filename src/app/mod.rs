@@ -165,7 +165,7 @@ impl VnmApp {
                     .selectable_label(self.state.mode == UiMode::Debug, "Debug")
                     .clicked()
                 {
-                    self.state.mode = UiMode::Debug;
+                    self.state.go(UiMode::Debug);
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
