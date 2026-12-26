@@ -53,12 +53,12 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
                 state.save_program();
             }
 
-            if let Some(kind) = kind_menu(
-                ui,
-                "Save",
-                "Download the program as a file. Ctrl+S takes the usual kind of the tab",
-                &PROGRAM_FILES,
-            ) {
+            let hint = format!(
+                "Download the program as a file. {} takes the usual kind of the tab",
+                ui.ctx().format_shortcut(&SAVE)
+            );
+
+            if let Some(kind) = kind_menu(ui, "Save", &hint, &PROGRAM_FILES) {
                 state.save_program_as(kind);
             }
         } else if action(
