@@ -72,9 +72,8 @@ const SECTIONS: [(&str, &str); 12] = [
          above the machine. Check runs your program through every case, each from the start, \
          and says which come out right and what went wrong. Pressed on the Exercises tab, it \
          runs the program of the tab you come from, Assembly or Machine. Your own run is left as \
-         it is. Most \
-         tasks work on any machine with input and output, the others name their machine and use \
-         its cells.\n\n\
+         it is. Most tasks work on any machine with input and output, the others name their \
+         machine and use its cells.\n\n\
          Teachers can write their own. Open Exercises reads a JSON file with one exercise or a \
          list of them, for example:\n\n\
          [{\"title\": \"Double\", \"task\": \"Read a number and print it twice as large.\", \
@@ -161,7 +160,8 @@ const SECTIONS: [(&str, &str); 12] = [
         "Open also reads .asm files: a program as text, one instruction per line in the \
          mnemonics of an instruction set, like LOAD 1F. The file does not say which, so it \
          opens on the loaded machine if it fits there, else on the one it fits best. A file \
-         with mistakes opens on the Assembly tab. Mnemonics can be in any case. Numbers are in the machine's radix, hex on the Standard machine and \
+         with mistakes opens on the Assembly tab. Mnemonics can be in any case. Numbers are in \
+         the machine's radix, hex on the Standard machine and \
          decimal on Johnny; 0x in front makes a number hex. 0b and 0d make it binary or \
          decimal where B and D are not digits of the machine, so 0B05 stays hex on MARIE.\n\n\
          Comments start with ;, # or / (MARIE's). A name with : or , after it at the start of \
