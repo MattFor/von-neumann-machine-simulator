@@ -106,8 +106,8 @@ const SECTIONS: [(&str, &str); 12] = [
     (
         "Console",
         "OUT prints the accumulator. When a program stops on IN, type one or more numbers and \
-         press Enter. A running program then carries on by itself. Numbers sent after a halt are \
-         for the next Run. 0x and 0b values are words \
+         press Enter. A running program then carries on by itself. Numbers sent before a run or \
+         after a halt are for the next Run. 0x and 0b values are words \
          in the machine's encoding, so 0xFFFF is -1 on MARIE. A number IN would have to cut to \
          fit, like 5000 on LMC, is not sent: the console says which numbers the machine keeps.",
     ),

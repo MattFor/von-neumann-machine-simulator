@@ -1029,6 +1029,53 @@ mod tests {
         assert!(state.machine.input.is_empty());
     }
 
+    // Assembling the text for the run dropped them, and Restart those sent after a halt too.
+    #[test]
+    fn numbers_sent_before_a_new_text_runs_are_read_by_it() {
+        for halted in [false, true] {
+            for restarted in [false, true] {
+                let mut state = AppState::new();
+                state.switch(3);
+                state.go(UiMode::Assembly);
+
+                if halted {
+                    state.source.text = "HLT".to_string();
+                    state.machine.push_input(6);
+                    state.run_or_pause();
+                    state.machine.run_steps(10);
+                    state.sync_running();
+                    assert!(state.machine.halted);
+                }
+
+                state.source.text = "INP\nOUT\nHLT".to_string();
+                state.machine.push_input(5);
+
+                if restarted {
+                    state.restart();
+                    state.restart();
+                }
+
+                state.run_or_pause();
+                state.machine.run_steps(10);
+                assert_eq!(state.machine.output, "5\n", "halted {halted}, restarted {restarted}");
+            }
+        }
+
+        // In the middle of a run, what it left unread is not for the next.
+        let mut state = AppState::new();
+        state.switch(3);
+        state.go(UiMode::Assembly);
+        state.source.text = "INP\nOUT\nHLT".to_string();
+
+        for value in [5, 6] {
+            state.machine.push_input(value);
+        }
+
+        state.step();
+        state.restart();
+        assert!(state.machine.input.is_empty());
+    }
+
     #[test]
     fn a_program_is_saved_as_it_was_typed_with_its_text() {
         let mut state = AppState::new();

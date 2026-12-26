@@ -268,9 +268,11 @@ impl Machine {
         self.input = ahead;
     }
 
-    // The input sent after the halt; what the run before it left unread stays behind.
+    // The input for the next run: all of it before the first step, and after a halt what was sent
+    // since. What a run left unread stays behind.
     pub fn take_sent_ahead(&mut self) -> VecDeque<i32> {
-        let left = self.input.len().saturating_sub(self.sent_ahead);
+        let started = self.halted || self.instructions > 0 || self.last_op.is_some();
+        let left = if started { self.input.len().saturating_sub(self.sent_ahead) } else { 0 };
         self.sent_ahead = 0;
 
         self.input.split_off(left)
