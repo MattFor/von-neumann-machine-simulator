@@ -22,8 +22,8 @@ each: ok, or FAIL and what went wrong. docs/exercises.md describes the file of e
 
 Options:
   --machine <name>  standard, johnny, bonsai, lmc, marie, cardiac or sap1. Default: the set in
-                    the file, Johnny for .ram. An .asm file needs it; a .ram file
-                    runs on johnny or bonsai, a .mas file always on MARIE
+                    the file, Johnny for .ram, for check the exercise's. An .asm file needs it;
+                    a .ram file runs on johnny or bonsai, a .mas file always on MARIE
   --input <values>  numbers for IN to read, separated by commas: --input 1,2,-3. 0x and 0b
                     are words in the machine's encoding, so 0xFFFF is -1 on MARIE. An empty
                     value is no input; an empty item between commas is an error
