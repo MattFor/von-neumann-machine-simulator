@@ -1,0 +1,212 @@
+use egui::{RichText, ScrollArea, Ui};
+
+use super::gui_state::{AppState, PRESETS};
+use crate::gui::assembly_view;
+
+const HINT_CHECK: &str = "Run your program through every case, each from the start, and say which \
+                          come out right. Your own run is left as it is";
+
+// Above the machine while an exercise is being solved.
+pub fn task_line(ui: &mut Ui, state: &mut AppState) {
+    if !state.exercises.started {
+        return;
+    }
+
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .button("Close")
+                .on_hover_text("Hide the task; the program stays")
+                .clicked()
+            {
+                state.exercises.started = false;
+            }
+
+            if ui.button("Check").on_hover_text(HINT_CHECK).clicked() {
+                state.check_exercise();
+            }
+
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                let exercise = state.exercises.current();
+
+                ui.strong(format!("{}:", exercise.title));
+                ui.add(egui::Label::new(&exercise.task).truncate());
+            });
+        });
+    });
+}
+
+pub fn show(ui: &mut Ui, state: &mut AppState) {
+    ui.horizontal_wrapped(|ui| {
+        ui.heading("Exercises");
+
+        if ui
+            .button("Open Exercises")
+            .on_hover_text("Load a file of exercises, such as one from your teacher")
+            .clicked()
+        {
+            state.open_exercises();
+        }
+
+        ui.weak(format!(
+            "{} of {} solved",
+            state.exercises.solved.len(),
+            state.exercises.list.len()
+        ));
+    });
+
+    ui.separator();
+
+    egui::Panel::left("exercise_list")
+        .resizable(false)
+        .default_size(230.0)
+        .show(ui, |ui| {
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| list(ui, state));
+        });
+
+    ScrollArea::vertical()
+        .id_salt("exercise_scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.set_max_width(ui.available_width().min(700.0));
+
+            egui::Frame::new()
+                .inner_margin(egui::Margin::symmetric(12, 0))
+                .show(ui, |ui| details(ui, state));
+        });
+}
+
+fn list(ui: &mut Ui, state: &mut AppState) {
+    let mut group = None;
+    let mut picked = None;
+
+    for (index, exercise) in state.exercises.list.iter().enumerate() {
+        let machine = exercise
+            .preset()
+            .map_or("Any machine with input", |preset| PRESETS[preset].0);
+
+        if group != Some(machine) {
+            if group.is_some() {
+                ui.add_space(8.0);
+            }
+
+            ui.weak(machine);
+            group = Some(machine);
+        }
+
+        let solved = state.exercises.solved.contains(&index);
+        let title = if solved {
+            format!("{} (solved)", exercise.title)
+        } else {
+            exercise.title.clone()
+        };
+
+        if ui
+            .selectable_label(state.exercises.picked == index, title)
+            .on_hover_text(&exercise.task)
+            .clicked()
+        {
+            picked = Some(index);
+        }
+    }
+
+    if let Some(index) = picked {
+        state.exercises.pick(index);
+    }
+}
+
+fn details(ui: &mut Ui, state: &mut AppState) {
+    let exercise = state.exercises.current().clone();
+    let preset = state.exercise_machine();
+    let machine = PRESETS[preset].0;
+
+    ui.heading(&exercise.title);
+    ui.label(&exercise.task);
+    ui.add_space(4.0);
+
+    ui.label(match exercise.preset() {
+        Some(_) => format!("Machine: {machine}"),
+        None => format!("Machine: any with input and output, here {machine}"),
+    });
+    ui.add_space(4.0);
+
+    ui.horizontal(|ui| {
+        if ui
+            .button("Start")
+            .on_hover_text(format!(
+                "Go to the Assembly tab of the {machine} machine with the task above it. A \
+                 program of yours stays there, an example makes room"
+            ))
+            .clicked()
+        {
+            state.start_exercise();
+            assembly_view::focus(ui, state.preset);
+        }
+
+        ui.menu_button("Start Empty", |ui| {
+            if ui
+                .button("Erase the program there")
+                .on_hover_text("It is gone for good; save it first to keep it")
+                .clicked()
+            {
+                state.start_exercise();
+                state.clear();
+                assembly_view::focus(ui, state.preset);
+            }
+        })
+        .response
+        .on_hover_text("The same, but also erase a program of yours");
+
+        if ui.button("Check").on_hover_text(HINT_CHECK).clicked() {
+            state.check_exercise();
+        }
+    });
+
+    ui.add_space(12.0);
+
+    // The addresses as the machine it is for writes them.
+    let format = if preset == state.preset {
+        state.machine.instruction_set.format
+    } else {
+        crate::machine::InstructionSet::presets()[preset].format
+    };
+
+    egui::Grid::new("exercise_cases")
+        .striped(true)
+        .num_columns(3)
+        .spacing([24.0, 6.0])
+        // So that long cases wrap instead of running out of the window.
+        .max_col_width((ui.available_width() - 2.0 * 24.0) / 3.0)
+        .show(ui, |ui| {
+            for title in ["Given", "Expected", "Your program"] {
+                ui.weak(title);
+            }
+
+            ui.end_row();
+
+            for (index, case) in exercise.cases.iter().enumerate() {
+                ui.monospace(case.given(format));
+                ui.monospace(case.expected(format));
+
+                match state.exercises.results.as_ref().map(|results| &results[index]) {
+                    None => ui.weak("not checked"),
+                    Some(Ok(steps)) => ui.label(format!("right, in {steps} steps")),
+                    Some(Err(error)) => {
+                        ui.label(RichText::new(error).color(ui.visuals().error_fg_color))
+                    }
+                };
+
+                ui.end_row();
+            }
+        });
+
+    ui.add_space(12.0);
+
+    ui.weak(
+        "Check runs the program of the tab you come from, Assembly or Machine. The Guide says how \
+         to write exercises of your own and how to mark a folder of programs from the command \
+         line.",
+    );
+}

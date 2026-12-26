@@ -109,6 +109,12 @@ fn visuals(mut visuals: Visuals, palette: [u32; 8]) -> Visuals {
     visuals.selection.stroke = Stroke::new(1.0, Color32::WHITE);
     visuals.hyperlink_color = accent;
     visuals.warn_fg_color = warning;
+    // egui's pure red is hard to read as text on the dark cards.
+    visuals.error_fg_color = if visuals.dark_mode {
+        Color32::from_rgb(0xff, 0x7b, 0x72)
+    } else {
+        Color32::from_rgb(0xc6, 0x28, 0x28)
+    };
     visuals.slider_trailing_fill = true;
 
     let widgets = &mut visuals.widgets;
@@ -157,7 +163,7 @@ mod tests {
         apply(&ctx);
 
         // The toolbar and the theme buttons, then the breakpoint and the micro step list.
-        let buttons = "\u{1F4C2}\u{1F4BE}\u{25B6}\u{23F8}\u{23EE}\u{23ED}\u{27F2}\u{1F5D1}\
+        let buttons = "\u{25B6}\u{23F8}\u{23EE}\u{23ED}\u{21BB}\u{27F2}\
                        \u{2600}\u{1F319}\u{1F4BB}";
 
         for (font, symbols) in [

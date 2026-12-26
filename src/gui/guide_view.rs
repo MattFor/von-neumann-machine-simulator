@@ -5,34 +5,84 @@ use crate::app::gui_state::{PRESETS, preset_of};
 use crate::machine::{DataEncoding, Machine, MicroOp, PcOverflow, UnknownCode};
 
 // The quick start, then "The machine", which describes the loaded one, then the rest.
-const SECTIONS: [(&str, &str); 9] = [
+const SECTIONS: [(&str, &str); 12] = [
     (
         "Quick start",
-        "On the Machine tab pick a program from Example, then Run (F5) to watch it or Step \
-         (F10) to go one instruction at a time. What it prints shows up in the Console.\n\n\
+        "The app opens with a small program in the memory. Press Run (F5) to watch it or Step \
+         (F10) to go one instruction at a time. What it prints shows up in the Console. Example \
+         has more programs for every machine.\n\n\
+         To write a program of your own, go to the Assembly tab. For tasks to solve, go to the \
+         Exercises tab.\n\n\
          The app starts in a simple view: the memory, the registers and the bus between them. \
-         Advanced, top right, adds the control unit, the buttons to drive the machine by hand \
-         and the view switches. Machine, next to it, picks the machine to simulate.\n\n\
+         Advanced, top right, adds the control unit and the buttons to drive the machine by \
+         hand. The list next to it picks the machine to simulate. View switches the cards of \
+         the advanced view on and off and sets the zoom and the theme.\n\n\
          Hover over any button, column or register to see what it does.",
     ),
     (
         "Running a program",
         "Run (F5) carries out instructions at the chosen speed and becomes Pause while it \
-         does.\n\
+         does. After a halt it starts the program over.\n\
          Step (F10) carries out one instruction.\n\
          Back (F9) undoes the last step or micro step, up to a few thousand of them: memory, \
          registers, flags, console and input go back to how they were. Loading a program, \
          Reset, Clear and editing a memory cell start afresh, so there is nothing to go back \
          to. Each machine keeps its own steps, so switching machines loses none.\n\
-         Reset (Ctrl+R) puts the registers and the console back to the start. Memory is kept.\n\
+         Restart (F6) starts over with the memory as it was loaded or typed.\n\
+         Reset (Ctrl+R) puts the registers and the console back to the start. The memory stays \
+         as the program left it, as in Johnny.\n\
          Clear erases the memory.\n\
-         Open Program (Ctrl+O) and Save Program (Ctrl+S) read and write program files.\n\n\
+         Open (Ctrl+O) and Save (Ctrl+S) read and write program files. A file dropped on the \
+         window opens too. The programs of all machines are kept between launches.\n\n\
          A running program stops by itself on HALT, on a breakpoint, and while IN waits for a \
          number.\n\n\
          Programs also run without the window, from a terminal: von-neumann-machine-simulator \
          run add.asm --machine lmc --input 12,30 prints what the program outputs, and convert \
          add.asm add.json --machine lmc saves it in the format of the second file's extension. \
          --help there lists the options.",
+    ),
+    (
+        "Writing assembly",
+        "The Assembly tab is the same machine with the program as text in place of the memory \
+         cells. Type one instruction on each line. Programs as text, further down, describes \
+         the labels, numbers and directives.\n\n\
+         Each line shows its number and the address of its cell. Click there to put a \
+         breakpoint on it, or hover to see what the line does. The orange line is the next \
+         instruction. Mistakes are listed under the text with their lines.\n\n\
+         Run, Step and Check put a changed text into the memory first. Assemble (Ctrl+Enter) \
+         does only that. The words not in memory mean that the memory holds another program \
+         until then. Text you did not type follows the memory. Reload writes the text anew \
+         from the cells, without your labels and comments.\n\n\
+         Save on this tab writes the text as it is, also half typed, to an .asm file. The other \
+         kinds of file get its words, assembled or not yet.",
+    ),
+    (
+        "Trace",
+        "The Registers card lists the instructions carried out since Reset: the step, the \
+         address, the instruction, the accumulator after it, and the cells it wrote or the \
+         number it printed. It keeps the last 4096. Copy puts the table on the clipboard, ready \
+         to paste into a spreadsheet or a lab report. Back takes the last row off again.\n\n\
+         Under Next stands what the next instruction will do, like ACC = ACC + mem[0A]. It is \
+         worked out from the micro steps, so it also holds for instructions of your own. Hover \
+         over a register to read it in decimal, hex and binary.",
+    ),
+    (
+        "Exercises",
+        "The Exercises tab has tasks to program. Start goes to the Assembly tab with the task \
+         above the machine. Check runs your program through every case, each from the start, \
+         and says which come out right and what went wrong. Pressed on the Exercises tab, it \
+         runs the program of the tab you come from, Assembly or Machine. Your own run is left as \
+         it is. Most tasks work on any machine with input and output, the others name their \
+         machine and use its cells.\n\n\
+         Teachers can write their own. Open Exercises reads a JSON file with one exercise or a \
+         list of them, for example:\n\n\
+         [{\"title\": \"Double\", \"task\": \"Read a number and print it twice as large.\", \
+         \"machine\": \"lmc\", \"cases\": [{\"input\": [4], \"output\": [8]}]}]\n\n\
+         Instead of input and output, before and after set and check cells: \"before\": [[100, \
+         6]] puts 6 in cell 100. Addresses are decimal. machine and max_steps can be left \
+         out.\n\n\
+         From a terminal, von-neumann-machine-simulator check exercises.json *.asm --exercise \
+         Double marks every program at once and prints ok or FAIL for each.",
     ),
     (
         "Memory",
@@ -56,7 +106,8 @@ const SECTIONS: [(&str, &str); 9] = [
     (
         "Console",
         "OUT prints the accumulator. When a program stops on IN, type one or more numbers and \
-         press Enter. A running program then carries on by itself. 0x and 0b values are words \
+         press Enter. A running program then carries on by itself. Numbers sent before a run or \
+         after a halt are for the next Run. 0x and 0b values are words \
          in the machine's encoding, so 0xFFFF is -1 on MARIE. A number IN would have to cut to \
          fit, like 5000 on LMC, is not sent: the console says which numbers the machine keeps.",
     ),
@@ -106,9 +157,11 @@ const SECTIONS: [(&str, &str); 9] = [
     ),
     (
         "Programs as text",
-        "Open Program also reads .asm files: a program as text, one instruction per line in \
-         the mnemonics of the instruction set that is loaded, like LOAD 1F. Mnemonics can be \
-         in any case. Numbers are in the machine's radix, hex on the Standard machine and \
+        "Open also reads .asm files: a program as text, one instruction per line in the \
+         mnemonics of an instruction set, like LOAD 1F. The file does not say which, so it \
+         opens on the loaded machine if it fits there, else on the one it fits best. A file \
+         with mistakes opens on the Assembly tab. Mnemonics can be in any case. Numbers are in \
+         the machine's radix, hex on the Standard machine and \
          decimal on Johnny; 0x in front makes a number hex. 0b and 0d make it binary or \
          decimal where B and D are not digits of the machine, so 0B05 stays hex on MARIE.\n\n\
          Comments start with ;, # or / (MARIE's). A name with : or , after it at the start of \
@@ -124,16 +177,16 @@ const SECTIONS: [(&str, &str); 9] = [
          with an ORG. END stops reading, like in MARIE, and END 40 or END start also \
          says where the program starts. Without it, it starts at the first instruction or \
          number.\n\n\
-         Save a program under a name ending in .asm to write it as text. Cells that hold no \
-         instruction come out as DAT (MARIE's negative ones as DEC), and a start other than 0 \
-         as END.\n\n\
-         Files ending in .mas are MARIE's own: Open Program reads them in MARIE's mnemonics, \
+         Save a program under a name ending in .asm to write it as text. Text you typed keeps \
+         its labels and comments. Otherwise cells that hold no instruction come out as DAT \
+         (MARIE's negative ones as DEC), and a start other than 0 as END.\n\n\
+         Files ending in .mas are MARIE's own: Open reads them in MARIE's mnemonics, \
          whatever machine is loaded, and switches to MARIE. Saving under .mas writes a MARIE \
          program that way.",
     ),
     (
         "Machines",
-        "Machine, top right, picks what to simulate. Standard has hex words: a byte of code, \
+        "The list at the top right picks what to simulate. Standard has hex words: a byte of code, \
          then a byte of operand. Johnny works like the Johnny simulator: decimal words, 1000 \
          cells and the instructions TAKE, ADD, SUB, SAVE, JMP, TST, INC, DEC, NULL and HLT. \
          Bonsai is Johnny with its minimal five instructions. The Little Man Computer has 100 \
@@ -149,14 +202,15 @@ const SECTIONS: [(&str, &str); 9] = [
          program, so switching back and forth loses nothing.\n\n\
          Once the instruction set or its format matches none of them, the picker says Custom. \
          Picking the machine again gives it its own set back and keeps the memory.\n\n\
-         Example has a program for every machine and loads it on its machine.\n\n\
+         Example has programs for every machine and loads each on its machine. A machine picked \
+         for the first time comes with one.\n\n\
          The Format on the Instruction Set tab sets what the words look like: the radix, the \
          digits of code and operand, how many codes and cells there are, the accumulator range, \
          how negative numbers are stored, what happens on an unknown code or after the last \
          cell, whether Run stops when the program counter stays, and whether plus and minus \
          set flags. A format the registers cannot hold, or one \
          that leaves an instruction without its code, is not applied, and the tab says why.\n\n\
-         Open Program reads Johnny's .ram files and Open Set its .mc microcode files. They hold \
+         Open reads Johnny's .ram files and Open Set its .mc microcode files. They hold \
          no machine, so they open into the loaded one when it uses Johnny's format (Johnny, \
          Bonsai or your own) and switch to Johnny otherwise. Any program in Johnny's format \
          that starts at 0 can be saved as .ram. A .mc file brings its own fetch, in the block \
@@ -260,7 +314,7 @@ fn machine_text(machine: &Machine) -> String {
 const FROM_JOHNNY: [(&str, &str); 13] = [
     (
         "New / Save / Load RAM",
-        "Clear, Save Program, Open Program (reads and writes .ram)",
+        "Clear, Save, Open (reads and writes .ram)",
     ),
     (
         "Macro step, Run, Pause, Reset",
@@ -348,8 +402,9 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
             ui.add_space(12.0);
             ui.heading("Coming from Johnny");
             ui.label(
-                "Everything Johnny does is here, some of it under another name. Breakpoints, \
-                 Back, the console with IN and OUT, MUL, DIV and JZ are extra.",
+                "Everything Johnny does is here, some of it under another name. The Assembly \
+                 tab, exercises, the trace, Restart, breakpoints, Back, the console with IN and \
+                 OUT, MUL, DIV and JZ are extra.",
             );
 
             for (johnny, here) in FROM_JOHNNY {

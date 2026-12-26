@@ -16,7 +16,10 @@ pub fn read_text(path: &Path) -> anyhow::Result<String> {
         "the file is larger than 16 MB"
     );
 
-    Ok(String::from_utf8(bytes)?)
+    // Notepad may put a byte order mark in front.
+    Ok(String::from_utf8(bytes)?
+        .trim_start_matches('\u{feff}')
+        .to_string())
 }
 
 // Named after the process too, so two checkouts testing at once never share a file.

@@ -429,7 +429,7 @@ fn convert_moves_a_program_between_formats() {
         fs::remove_file(path).unwrap();
     }
 
-    assert!(text.starts_with("TAKE 10\nADD 11\nSAVE 12\nHLT 0\n"), "{text}");
+    assert!(text.starts_with("TAKE 10\nADD 11\nSAVE 12\nHLT\n"), "{text}");
     assert_eq!(trace, run(&["assets/sum.ram", "--trace"]));
 }
 
@@ -702,4 +702,78 @@ fn cardiac_example_prints_the_digits() {
     let (stdout, _, code) = run(&["assets/cardiac-digits.asm", "--machine", "cardiac"]);
 
     assert_eq!((stdout.as_str(), code), ("4\n7\n2\n", 0));
+}
+
+#[test]
+fn check_marks_every_program_and_says_what_was_wrong() {
+    let wrong = temp("wrong.asm");
+    let broken = temp("broken.asm");
+    fs::write(&wrong, "INP\nSTA a\nINP\nSUB a\nOUT\nHLT\na DAT").unwrap();
+    fs::write(&broken, "INP\nTAKE 5\nBRA x").unwrap();
+
+    let exercises = "assets/exercises.json";
+    let options = ["--exercise", "add two numbers", "--machine", "lmc"];
+    let (stdout, stderr, code) =
+        call(&[&["check", exercises, ADD, &wrong, &broken][..], &options].concat());
+    let (all_right, _, right) = call(&[&["check", exercises, ADD][..], &options].concat());
+
+    fs::remove_file(&wrong).unwrap();
+    fs::remove_file(&broken).unwrap();
+
+    assert_eq!(
+        stdout,
+        format!(
+            "ok    {ADD}: all 3 cases\n\
+             FAIL  {wrong}: 1 of 3 cases. Given 12, 30: printed 18 instead of 42\n\
+             FAIL  {broken}: line 2: unknown mnemonic TAKE, and 1 more\n"
+        )
+    );
+    assert_eq!((stderr.as_str(), code), ("Add two numbers: 1 of 3 right\n", 4));
+    assert_eq!((all_right, right), (format!("ok    {ADD}: all 3 cases\n"), 0));
+}
+
+// Escape codes in a program could erase its FAIL and draw an ok in its place.
+#[test]
+fn a_program_cannot_write_its_own_mark() {
+    let forged = temp("forged.asm");
+    fs::write(&forged, "HLT\n\x1b[2K\x1b[1Gok\x1b[4Cforged.asm:\x1b[1Call\x1b[8m\n\u{9b}2K").unwrap();
+
+    let exercises = "assets/exercises.json";
+    let (stdout, stderr, code) =
+        call(&["check", exercises, &forged, "--exercise", "2", "--machine", "lmc"]);
+    let (_, error, _) = run(&[&forged, "--machine", "lmc"]);
+
+    fs::remove_file(&forged).unwrap();
+
+    assert!(stdout.starts_with(&format!("FAIL  {forged}: line 2: \\u{{1b}}[2K")), "{stdout}");
+    assert_eq!((stdout.lines().count(), code), (1, 4), "{stdout}");
+
+    for text in [stdout, stderr, error] {
+        assert!(!text.contains(|c: char| c.is_control() && c != '\n'), "{text:?}");
+    }
+}
+
+#[test]
+fn check_needs_to_know_which_exercise() {
+    for (args, message) in [
+        (&["check", "assets/exercises.json", ADD][..], "say which with --exercise"),
+        (
+            &["check", "assets/exercises.json", ADD, "--exercise", "99"],
+            "the file holds no exercise 99",
+        ),
+        (&["check", "assets/exercises.json"], "a file is missing"),
+        (
+            &["check", "assets/exercises.json", ADD, "--exercise", "1"],
+            "say which with --machine",
+        ),
+        (&["check", ADD, ADD], "expected"),
+        (&["nothing.asm"], "there is no file nothing.asm"),
+        (&[ADD, "--machine", "lmc"], "opens tests/programs/lmc-add.asm only by itself"),
+        (&[ADD, ADD], "only by itself"),
+    ] {
+        let (stdout, stderr, code) = call(args);
+
+        assert!(stderr.contains(message), "{args:?}: {stderr}");
+        assert_eq!((stdout.as_str(), code), ("", 1), "{args:?}");
+    }
 }

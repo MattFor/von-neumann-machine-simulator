@@ -447,28 +447,27 @@ impl InstructionSet {
             .find(|definition| definition.code == code)
     }
 
+    // The one with exactly this operand, else one that matches it under its mask, else the one
+    // that takes any.
     pub fn find_instruction(&self, code: i32, operand: i32) -> Option<&Definition> {
-        self.definitions
-            .iter()
-            .find(|definition| {
-                definition.code == code
-                    && definition.operand_mask.is_none()
-                    && definition.operand == Some(operand)
-            })
-            .or_else(|| {
-                self.definitions.iter().find(|definition| {
-                    definition.code == code
-                        && definition
-                            .operand_mask
-                            .zip(definition.operand)
-                            .is_some_and(|(mask, expected)| operand & mask == expected & mask)
-                })
-            })
-            .or_else(|| {
-                self.definitions
-                    .iter()
-                    .find(|definition| definition.code == code && definition.operand.is_none())
-            })
+        let (mut masked, mut any) = (None, None);
+
+        for definition in &self.definitions {
+            if definition.code != code {
+                continue;
+            }
+
+            match (definition.operand, definition.operand_mask) {
+                (Some(expected), None) if expected == operand => return Some(definition),
+                (Some(expected), Some(mask)) if operand & mask == expected & mask => {
+                    masked = masked.or(Some(definition));
+                }
+                (None, _) => any = any.or(Some(definition)),
+                _ => {}
+            }
+        }
+
+        masked.or(any)
     }
 
     pub fn steps_for(&self, code: i32, operand: i32) -> &[MicroOp] {

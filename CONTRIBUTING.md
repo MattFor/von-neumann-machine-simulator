@@ -21,6 +21,7 @@ CI runs both. The tests also run on Windows and macOS. `tests/cli.rs` runs the b
 - Describe a change users can see in three places: `docs/`, the Guide tab (`src/gui/guide_view.rs`) and `--help` (`src/cli.rs`). Give a new control a tooltip.
 - Change memory, the program counter and the accumulator only through `Machine::edit`, `edit_pc` and `edit_acc`, so that Back can undo it.
 - Old program and settings files must still load. Give a new field a default.
-- Add a new machine to three lists in the same order: `InstructionSet::presets` (`src/machine/instructions.rs`), `PRESETS` (`src/app/gui_state.rs`) and `MACHINES` (`src/cli.rs`). Also add a bundled example, a program in `tests/programs`, a test in `tests/cli.rs` and its rows in `docs/`.
+- Add a new machine to three lists in the same order: `InstructionSet::presets` (`src/machine/instructions.rs`), `PRESETS` (`src/app/gui_state.rs`) and `MACHINES` (`src/cli.rs`). Also add an example to `EXAMPLES` (`src/program.rs`), a program in `tests/programs`, a test in `tests/cli.rs` and its rows in `docs/`.
+- Give a new exercise in `assets/exercises.json` a solution in `src/exercise.rs`: a test checks every one of them.
 - Keep every function of the [Johnny simulator](https://github.com/Laubersheini/johnny). Check Johnny before you change one.
 - At the smallest window, 854x480 with every view on, the memory card must keep three rows.

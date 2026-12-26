@@ -57,6 +57,16 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
                 .hint_text("numbers, then Enter"),
         );
 
+        // A program that starts to wait for a number gets one typed right away.
+        let waited = egui::Id::unique("console_waited");
+        let before = ui.data_mut(|data| {
+            std::mem::replace(data.get_temp_mut_or(waited, machine.waiting), machine.waiting)
+        });
+
+        if machine.waiting && !before {
+            field.request_focus();
+        }
+
         let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let values = read(&machine.instruction_set, &input);
         let clicked = ui

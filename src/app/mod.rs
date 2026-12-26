@@ -1,10 +1,13 @@
 pub mod controls;
 pub mod debug_mode;
+pub mod exercise_mode;
 pub mod gui_state;
 pub mod instruction_mode;
 pub mod machine_mode;
+pub mod source;
 
 use eframe::egui;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::debugger::debug::Debug;
@@ -22,22 +25,37 @@ const CUSTOM: (&str, &str) = (
 // toggles, then the advanced view and whether the words are Johnny's, for older builds.
 type Settings = (usize, bool, bool, bool, bool, bool, bool, bool);
 
-// The picked machine, under a key of its own so that older settings still load.
+// The picked machine, under a key of its own so that older settings still load; so are the
+// programs of every machine and the zoom.
 const PRESET_KEY: &str = "preset";
+const PROGRAMS_KEY: &str = "programs";
+const ZOOM_KEY: &str = "zoom";
 
 pub struct VnmApp {
     pub state: AppState,
+    // As of the last frame, for save, which has no context to ask.
+    zoom: f32,
 }
 
 impl VnmApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    // `file` is opened too, as if dropped on the window.
+    pub fn new(cc: &eframe::CreationContext<'_>, file: Option<&Path>) -> Self {
         let mut state = AppState::new();
 
         crate::gui::theme::apply(&cc.egui_ctx);
 
-        let picked = cc
+        let mut picked = cc
             .storage
             .and_then(|storage| eframe::get_value::<usize>(storage, PRESET_KEY));
+
+        let programs = cc.storage.and_then(|storage| storage.get_string(PROGRAMS_KEY));
+
+        if let Some(zoom) = cc
+            .storage
+            .and_then(|storage| eframe::get_value::<f32>(storage, ZOOM_KEY))
+        {
+            cc.egui_ctx.set_zoom_factor(zoom.clamp(0.5, 4.0));
+        }
 
         if let Some((speed, memory, registers, cpu, console, control_unit, advanced, johnny)) = cc
             .storage
@@ -52,16 +70,19 @@ impl VnmApp {
             state.advanced = advanced;
 
             // Settings from before the picker only said whether it was Johnny mode, preset 1.
-            if let Some(preset) = picked
-                .or(johnny.then_some(1))
-                .filter(|preset| *preset < PRESETS.len())
-            {
-                state.switch(preset);
-                state.status_message.clear();
-            }
+            picked = picked.or(johnny.then_some(1));
         }
 
-        Self { state }
+        state.restore(programs.as_deref(), picked);
+
+        if let Some(file) = file {
+            state.open(file);
+        }
+
+        Self {
+            state,
+            zoom: cc.egui_ctx.zoom_factor(),
+        }
     }
 }
 
@@ -81,6 +102,8 @@ impl eframe::App for VnmApp {
 
         eframe::set_value(storage, eframe::APP_KEY, &settings);
         eframe::set_value(storage, PRESET_KEY, &state.preset);
+        eframe::set_value(storage, ZOOM_KEY, &self.zoom);
+        storage.set_string(PROGRAMS_KEY, state.saved_programs());
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -95,6 +118,12 @@ impl VnmApp {
 
     // A frame at `now`: tests pass their own clock, so a busy computer does not change what runs.
     fn draw_at(&mut self, ui: &mut egui::Ui, now: Instant) {
+        self.zoom = ui.ctx().zoom_factor();
+
+        for file in ui.input(|input| input.raw.dropped_files.clone()) {
+            self.state.open(file.path());
+        }
+
         // Before drawing, so the frame shows the instructions it ran.
         self.state.tick(now);
 
@@ -102,16 +131,32 @@ impl VnmApp {
 
         egui::Panel::top("top_menu").show(ui, |ui| {
             ui.horizontal(|ui| {
-                for (mode, label) in [
-                    (UiMode::Machine, "Machine"),
-                    (UiMode::Instructions, "Instruction Set"),
-                    (UiMode::Guide, "Guide"),
+                for (mode, label, hint) in [
+                    (UiMode::Machine, "Machine", "The memory cells, the registers and the console"),
+                    (
+                        UiMode::Assembly,
+                        "Assembly",
+                        "The same machine with the program as text: type it, assemble it and \
+                         watch it run line by line",
+                    ),
+                    (
+                        UiMode::Exercises,
+                        "Exercises",
+                        "Tasks to program, with a check that runs your program",
+                    ),
+                    (
+                        UiMode::Instructions,
+                        "Instruction Set",
+                        "The instructions and their micro steps, and what the words look like",
+                    ),
+                    (UiMode::Guide, "Guide", "How everything here works"),
                 ] {
                     if ui
                         .selectable_label(self.state.mode == mode, label)
+                        .on_hover_text(hint)
                         .clicked()
                     {
-                        self.state.mode = mode;
+                        self.state.go(mode);
                     }
                 }
 
@@ -120,11 +165,11 @@ impl VnmApp {
                     .selectable_label(self.state.mode == UiMode::Debug, "Debug")
                     .clicked()
                 {
-                    self.state.mode = UiMode::Debug;
+                    self.state.go(UiMode::Debug);
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    egui::widgets::global_theme_preference_buttons(ui);
+                    controls::view_menu(ui, &mut self.state);
 
                     let current = preset_of(&self.state.machine.instruction_set);
                     let (label, hint) = current.map_or(CUSTOM, |preset| PRESETS[preset]);
@@ -152,14 +197,12 @@ impl VnmApp {
                              so switching loses nothing"
                         ));
 
-                    ui.label("Machine");
-
                     // Framed, so that it reads as a switch and not as text.
                     if ui
                         .add(egui::Button::new("Advanced").selected(self.state.advanced))
                         .on_hover_text(
                             "Show everything: the control unit with its micro steps, the buttons \
-                             to drive the machine by hand and the view switches",
+                             to drive the machine by hand",
                         )
                         .clicked()
                     {
@@ -184,11 +227,15 @@ impl VnmApp {
 
                 let message = &self.state.status_message;
 
-                if message.starts_with("Could not") {
-                    ui.colored_label(ui.visuals().error_fg_color, message);
-                    ui.separator();
-                } else if !message.is_empty() {
-                    ui.label(message);
+                // One too long for the window ends in ... and shows whole when hovered over.
+                if !message.is_empty() {
+                    let mut text = egui::RichText::new(message);
+
+                    if message.starts_with("Could not") {
+                        text = text.color(ui.visuals().error_fg_color);
+                    }
+
+                    ui.add(egui::Label::new(text).truncate());
                     ui.separator();
                 }
 
@@ -211,8 +258,12 @@ impl VnmApp {
         });
 
         egui::CentralPanel::default().show(ui, |ui| match self.state.mode {
-            UiMode::Machine => {
+            UiMode::Machine | UiMode::Assembly => {
                 machine_mode::show(ui, &mut self.state);
+            }
+
+            UiMode::Exercises => {
+                exercise_mode::show(ui, &mut self.state);
             }
 
             UiMode::Instructions => {
@@ -277,6 +328,7 @@ mod tests {
     fn a_set_that_fails_its_check_says_why_in_the_status_bar() {
         let mut app = VnmApp {
             state: AppState::new(),
+            zoom: 1.0,
         };
         let ctx = egui::Context::default();
         let why = "the fetch needs at least one micro step";
@@ -302,70 +354,138 @@ mod tests {
     // no text runs past the side of its card.
     #[test]
     fn the_smallest_window_shows_three_memory_rows_and_cuts_no_line_short() {
+        // Side by side, as each machine is drawn a few hundred times.
+        std::thread::scope(|scope| {
+            for (preset, mode) in (0..PRESETS.len())
+                .flat_map(|preset| [(preset, UiMode::Machine), (preset, UiMode::Assembly)])
+            {
+                scope.spawn(move || {
+                    let mut app = VnmApp {
+                        state: AppState::new(),
+                        zoom: 1.0,
+                    };
+                    let ctx = egui::Context::default();
+                    crate::gui::theme::apply(&ctx);
+
+                    // Without its example, which may start further down.
+                    app.state.switch(preset);
+                    app.state.mode = mode;
+                    app.state.exercises.started = true;
+
+                    // The text has no rows of cells, so it needs only the most crowded views.
+                    for mask in if mode == UiMode::Machine { 0..64 } else { 60..64 } {
+                        let state = &mut app.state;
+                        state.advanced = mask & 1 != 0;
+                        state.show_memory = mask & 2 != 0;
+                        state.show_registers = mask & 4 != 0;
+                        state.show_control_unit = mask & 8 != 0;
+                        state.show_cpu = mask & 16 != 0;
+                        state.show_console = mask & 32 != 0;
+
+                        let mut shapes = Vec::new();
+
+                        for frame in 0..3 {
+                            let input = egui::RawInput {
+                                screen_rect: Some(egui::Rect::from_min_size(
+                                    egui::Pos2::ZERO,
+                                    egui::vec2(854.0, 480.0),
+                                )),
+                                time: Some(frame as f64),
+                                ..Default::default()
+                            };
+                            let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+
+                            output.textures_delta.clear();
+                            shapes = output.shapes;
+                        }
+
+                        let format = app.state.machine.instruction_set.format;
+                        let mut rows = Vec::new();
+
+                        for clipped in &shapes {
+                            // A card that something in it stretches loses its right edge.
+                            if let egui::Shape::Rect(card) = &clipped.shape
+                                && card.corner_radius == egui::CornerRadius::same(8)
+                            {
+                                assert!(
+                                    card.rect.right() <= clipped.clip_rect.right() + 0.5,
+                                    "{preset} {mode:?} {mask} {:?}",
+                                    card.rect
+                                );
+                            }
+
+                            let egui::Shape::Text(text) = &clipped.shape else {
+                                continue;
+                            };
+
+                            if text.galley.text().is_empty() {
+                                continue;
+                            }
+
+                            let bounds = text.visual_bounding_rect();
+
+                            assert!(
+                                bounds.right() <= clipped.clip_rect.right() + 0.5,
+                                "{preset} {mask} {:?}",
+                                text.galley.text()
+                            );
+
+                            if clipped.clip_rect.contains_rect(bounds) {
+                                rows.push(text.galley.text().to_string());
+                            }
+                        }
+
+                        let memory =
+                            mode == UiMode::Machine && (!app.state.advanced || app.state.show_memory);
+                        let shown = (0..3).all(|address| rows.contains(&format.operand_text(address)));
+
+                        assert!(!memory || shown, "{preset} {mask}");
+                    }
+                });
+            }
+        });
+    }
+
+    // The cases of an exercise once ran out of the smallest window, and what they expect with them.
+    #[test]
+    fn the_smallest_window_shows_every_case_of_every_exercise() {
         let mut app = VnmApp {
             state: AppState::new(),
+            zoom: 1.0,
         };
         let ctx = egui::Context::default();
         crate::gui::theme::apply(&ctx);
+        app.state.go(UiMode::Exercises);
 
-        for preset in 0..PRESETS.len() {
-            app.state.pick(preset);
+        for index in 0..app.state.exercises.list.len() {
+            app.state.exercises.pick(index);
+            let cases = app.state.exercises.current().cases.len();
+            let printed = "printed 250, 250, 250, 250, 250, 250, 250, 250, 250, ... instead of 750";
+            app.state.exercises.results = Some(vec![Err(printed.to_string()); cases]);
 
-            for mask in 0..64 {
-                let state = &mut app.state;
-                state.advanced = mask & 1 != 0;
-                state.show_memory = mask & 2 != 0;
-                state.show_registers = mask & 4 != 0;
-                state.show_control_unit = mask & 8 != 0;
-                state.show_cpu = mask & 16 != 0;
-                state.show_console = mask & 32 != 0;
+            let mut shapes = Vec::new();
 
-                let mut shapes = Vec::new();
+            for frame in 0..3 {
+                let size = egui::vec2(854.0, 480.0);
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    time: Some((index * 3 + frame) as f64),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| app.draw(ui));
 
-                for frame in 0..3 {
-                    let input = egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            egui::vec2(854.0, 480.0),
-                        )),
-                        time: Some(frame as f64),
-                        ..Default::default()
-                    };
-                    let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+                output.textures_delta.clear();
+                shapes = output.shapes;
+            }
 
-                    output.textures_delta.clear();
-                    shapes = output.shapes;
-                }
-
-                let format = app.state.machine.instruction_set.format;
-                let mut rows = Vec::new();
-
-                for clipped in &shapes {
-                    let egui::Shape::Text(text) = &clipped.shape else {
-                        continue;
-                    };
-
-                    if text.galley.text().is_empty() {
-                        continue;
-                    }
-
-                    let bounds = text.visual_bounding_rect();
-
+            for clipped in &shapes {
+                if let egui::Shape::Text(text) = &clipped.shape {
                     assert!(
-                        bounds.right() <= clipped.clip_rect.right() + 0.5,
-                        "{preset} {mask} {:?}",
+                        text.visual_bounding_rect().right() <= clipped.clip_rect.right() + 0.5,
+                        "{index} {:?}",
                         text.galley.text()
                     );
-
-                    if clipped.clip_rect.contains_rect(bounds) {
-                        rows.push(text.galley.text().to_string());
-                    }
                 }
-
-                let memory = !app.state.advanced || app.state.show_memory;
-                let shown = (0..3).all(|address| rows.contains(&format.operand_text(address)));
-
-                assert!(!memory || shown, "{preset} {mask}");
             }
         }
     }
@@ -374,6 +494,7 @@ mod tests {
     fn a_paused_machine_asks_for_no_repaints_and_a_slow_one_for_one_per_instruction() {
         let mut app = VnmApp {
             state: AppState::new(),
+            zoom: 1.0,
         };
 
         let size = egui::vec2(1180.0, 760.0);

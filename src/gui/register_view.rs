@@ -1,6 +1,33 @@
 use egui::Ui;
 
-use crate::machine::Machine;
+use super::trace_view;
+use crate::machine::{Format, Machine};
+
+// A register's number in the radixes a lesson uses, binary in groups of four.
+fn bases(value: i32, shown: i32, format: Format) -> String {
+    let word = if format.radix == 10 { value } else { shown };
+    let sign = if word < 0 { "-" } else { "" };
+    let bits = format!("{:b}", word.unsigned_abs());
+    let bits: Vec<&str> = bits
+        .as_bytes()
+        .rchunks(4)
+        .rev()
+        .map(|group| std::str::from_utf8(group).unwrap_or_default())
+        .collect();
+
+    format!(
+        "decimal {value}\nhex {sign}{:X}\nbinary {sign}{}",
+        word.unsigned_abs(),
+        bits.join(" ")
+    )
+}
+
+// The characters of the longest accumulator, so that a column does not change its width in a run.
+pub fn acc_width(format: Format) -> usize {
+    let longest = [format.acc_min, format.acc_max].map(|acc| acc.to_string().len());
+
+    longest[0].max(longest[1])
+}
 
 pub fn show(ui: &mut Ui, machine: &Machine) {
     ui.heading("Registers");
@@ -42,9 +69,11 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
                 let text = |text: String| egui::RichText::new(text).monospace().color(color);
 
                 ui.monospace(name).on_hover_text(description);
-                ui.label(text(format!("{value}")));
+                ui.label(text(format!("{value:<width$}", width = acc_width(format))))
+                    .on_hover_text(bases(value, shown, format));
                 if radix {
-                    ui.label(text(format.text(shown, digits)));
+                    ui.label(text(format.text(shown, digits)))
+                        .on_hover_text(bases(value, shown, format));
                 }
 
                 ui.end_row();
@@ -69,6 +98,12 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
             "The instruction that runs next: the one the program counter points at, or the one \
              the fetch reads when it moves the program counter first",
         );
+    ui.label(machine.effect(machine.next_word()))
+        .on_hover_text("What it will do, worked out from its micro steps");
+
+    ui.separator();
+
+    trace_view::show(ui, machine);
 }
 
 // Name, description, value, value before the last step, the word shown in the radix, its digits.
@@ -151,6 +186,15 @@ fn rows(machine: &Machine) -> Vec<Row> {
 mod tests {
     use super::*;
     use crate::machine::{InstructionSet, MicroOp};
+
+    #[test]
+    fn a_register_reads_in_every_base() {
+        assert_eq!(
+            bases(-1, 0xffff, Format::marie()),
+            "decimal -1\nhex FFFF\nbinary 1111 1111 1111 1111"
+        );
+        assert_eq!(bases(-18, -18, Format::lmc()), "decimal -18\nhex -12\nbinary -1 0010");
+    }
 
     #[test]
     fn flags_show_on_a_machine_with_flags_and_stand_out_when_they_change() {

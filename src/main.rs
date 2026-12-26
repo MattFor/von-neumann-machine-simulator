@@ -2,10 +2,14 @@ mod app;
 mod assembler;
 mod cli;
 mod debugger;
+mod exercise;
 mod gui;
 mod machine;
 mod program;
 mod utilities;
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
 // A double click on Windows opens a console for the program alone. The window has no use for
 // it, so it is left and closes. A console shared with a shell stays.
@@ -55,11 +59,22 @@ fn leave_own_console() {
 }
 
 fn main() -> eframe::Result {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Not args(), which panics on a file name that is no Unicode.
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
 
-    if !args.is_empty() {
-        std::process::exit(cli::main(&args));
-    }
+    // A file alone, as from a double click or dropped on the program, opens in the window.
+    let file = match &args[..] {
+        [file] if Path::new(file).is_file() => Some(PathBuf::from(file)),
+        [] => None,
+        _ => {
+            let args: Vec<String> = args
+                .iter()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+
+            std::process::exit(cli::main(&args))
+        }
+    };
 
     #[cfg(windows)]
     leave_own_console();
@@ -74,6 +89,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Von Neumann Machine Simulator",
         options,
-        Box::new(|cc| Ok(Box::new(app::VnmApp::new(cc)))),
+        Box::new(move |cc| Ok(Box::new(app::VnmApp::new(cc, file.as_deref())))),
     )
 }
