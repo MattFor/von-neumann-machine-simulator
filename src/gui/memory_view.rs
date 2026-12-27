@@ -250,14 +250,15 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
                             hint += "This cell always holds the same word and can't be changed\n";
                         }
 
-                        let address_cell = ui
-                            .add_sized(
+                        let address_cell = own(ui, "address", address, true, |ui| {
+                            ui.add_sized(
                                 [address_width, row_height],
                                 egui::Label::new(label.monospace())
                                     .truncate()
                                     .selectable(false)
                                     .sense(egui::Sense::click()),
                             )
+                        })
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .on_hover_text(hint + "Click to toggle a breakpoint");
 
@@ -352,15 +353,14 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
                         }
 
                         // A code past the last one has no words to give another operand.
-                        let operand_field = ui
-                            .add_enabled_ui(code <= max_code && !fixed, |ui| {
-                                ui.add_sized(
-                                    [operand_width, row_height],
-                                    radix_drag(&mut operand, set.format, set.format.operand_digits)
-                                        .range(0..=max_operand),
-                                )
-                            })
-                            .inner;
+                        let editable = code <= max_code && !fixed;
+                        let operand_field = own(ui, "operand", address, editable, |ui| {
+                            ui.add_sized(
+                                [operand_width, row_height],
+                                radix_drag(&mut operand, set.format, set.format.operand_digits)
+                                    .range(0..=max_operand),
+                            )
+                        });
                         let operand_changed = if fixed {
                             operand_field.on_disabled_hover_text(&locked)
                         } else {
@@ -370,16 +370,15 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
 
                         let effect = machine.effect(set.format.fetched(cell));
 
-                        let value_changed = ui
-                            .add_enabled_ui(!fixed, |ui| {
-                                ui.add_sized(
-                                    [value_width, row_height],
-                                    egui::DragValue::new(&mut value)
-                                        .range(set.values())
-                                        .clamp_existing_to_range(false),
-                                )
-                            })
-                            .inner
+                        let value_field = own(ui, "value", address, !fixed, |ui| {
+                            ui.add_sized(
+                                [value_width, row_height],
+                                egui::DragValue::new(&mut value)
+                                    .range(set.values())
+                                    .clamp_existing_to_range(false),
+                            )
+                        });
+                        let value_changed = value_field
                             .on_hover_text(format!(
                                 "{}\n{effect}",
                                 machine.describe(set.format.fetched(cell))
@@ -417,6 +416,27 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
     let shown = (output.state.clamped_offset().y, output.inner_rect.height(), cells);
 
     ui.data_mut(|data| data.insert_temp(view_id, shown));
+}
+
+// Part of a row under an id of its own. The ones egui gives go by order, so typing or a click would
+// be lost when the view scrolls or the text beside another cell comes or goes.
+fn own(
+    ui: &mut Ui,
+    part: &str,
+    address: usize,
+    enabled: bool,
+    add: impl FnOnce(&mut Ui) -> egui::Response,
+) -> egui::Response {
+    let id = egui::Id::unique(("memory", part, address));
+
+    ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| {
+        if !enabled {
+            ui.disable();
+        }
+
+        add(ui)
+    })
+    .inner
 }
 
 // Text at the left of a cell; add_sized would centre it.
@@ -534,6 +554,64 @@ mod tests {
             assert_eq!(widths[4] > 0.0, room >= 480.0, "{room}");
             // -32768 needs about this much.
             assert!(widths[3] >= 46.0, "{widths:?}");
+        }
+    }
+
+    // While 42 was typed, a step made an earlier cell 0, or another number than 0, and the text
+    // beside it went or came. Or it scrolled the view. The 2 was lost, or went to the operand.
+    #[test]
+    fn typing_goes_on_when_a_step_changes_another_cell_or_scrolls_the_view() {
+        for (before, after, next) in [(0, 1, 0), (1, 0, 0), (0, 0, 9)] {
+            let ctx = egui::Context::default();
+            let mut machine = Machine::new();
+            machine.edit(5, before);
+
+            let (_, shapes) = draw(&ctx, &mut machine, 760.0, false, 3);
+            let center = |shown: &str| {
+                shapes
+                    .iter()
+                    .find_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(text) if text.galley.text() == shown => {
+                            Some(text.visual_bounding_rect().center())
+                        }
+                        _ => None,
+                    })
+                    .unwrap()
+            };
+            let at = egui::pos2(center("Value").x, center("08").y);
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let frame = |machine: &mut Machine, events: Vec<egui::Event>| {
+                let input = egui::RawInput {
+                    time: Some(ctx.input(|input| input.time) + 1.0 / 60.0),
+                    events,
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| {
+                    let rect = egui::Rect::from_min_size(ui.min_rect().min, egui::vec2(760.0, 300.0));
+
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                        show(ui, machine, false);
+                    });
+                });
+                output.textures_delta.clear();
+            };
+
+            frame(&mut machine, vec![egui::Event::PointerMoved(at), button(true)]);
+            frame(&mut machine, vec![button(false)]);
+            frame(&mut machine, Vec::new());
+            frame(&mut machine, vec![egui::Event::Text("4".into())]);
+            machine.edit(5, after);
+            machine.cpu.pc = next;
+            frame(&mut machine, Vec::new());
+            frame(&mut machine, vec![egui::Event::Text("2".into())]);
+            frame(&mut machine, Vec::new());
+
+            assert_eq!(machine.read(8), 42, "{before} to {after}, {next}");
         }
     }
 
