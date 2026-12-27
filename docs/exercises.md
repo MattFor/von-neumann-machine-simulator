@@ -9,6 +9,7 @@ cells.
 **Start** goes to the Assembly tab with the task above the machine. **Check** runs the program
 through every case, each from the start, and says what went wrong: `printed 18 instead of 42`,
 `still running after 100000 instructions` or `waits for another number instead of halting`.
+The count of right cases stays beside the button until you change the program.
 Pressed on the Exercises tab, it runs the program of the tab you come from, Assembly or Machine.
 
 ## Your own exercises

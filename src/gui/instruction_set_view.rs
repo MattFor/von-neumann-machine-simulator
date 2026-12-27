@@ -1,6 +1,7 @@
 use egui::Ui;
+use egui::containers::menu::MenuButton;
 
-use super::{listing, radix_drag};
+use super::{listing, radix_drag, text_field};
 use crate::machine::{Definition, InstructionSet, Machine, MicroOp, Opcode};
 
 // Room for the longest name of a preset, MARIE's `Skipcond <0`.
@@ -126,7 +127,8 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
     ui.horizontal(|ui| {
         ui.label("Name");
 
-        ui.add(egui::TextEdit::singleline(&mut machine.instruction_set.name).desired_width(160.0));
+        text_field(ui, egui::TextEdit::singleline(&mut machine.instruction_set.name), 176.0)
+            .on_hover_text("The name the set is saved under");
     });
 
     ui.horizontal(|ui| {
@@ -222,9 +224,10 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
                         definition.operand_mask = masked.then_some(mask);
 
                         // Sized here: a grid cell would cut the field to the width of its heading.
-                        ui.add_sized(
-                            [MNEMONIC_WIDTH, ui.spacing().interact_size.y],
+                        text_field(
+                            ui,
                             egui::TextEdit::singleline(&mut definition.mnemonic),
+                            MNEMONIC_WIDTH,
                         );
 
                         let before = definition.opcode;
@@ -252,12 +255,33 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
                             definition.micro = before.micro().to_vec();
                         }
 
-                        if ui
-                            .button("Remove")
-                            .on_hover_text("Delete this instruction from the set")
-                            .clicked()
-                        {
-                            removed = Some(index);
+                        // A menu, as for Clear: nothing brings an instruction back.
+                        let name = &definition.mnemonic;
+
+                        let mut by_key = false;
+
+                        let menu = MenuButton::from_button(
+                            egui::Button::new("Remove").frame_when_inactive(false),
+                        )
+                        .ui(ui, |ui| {
+                            let remove = ui
+                                .button(format!("Remove {name}"))
+                                .on_hover_text("Delete it now. The memory stays");
+
+                            if remove.clicked() {
+                                removed = Some(index);
+                                by_key = !remove.clicked_by(egui::PointerButton::Primary);
+                                // Only a click of the mouse closes it by itself. Left open by
+                                // Enter, it would be the menu of the next instruction.
+                                ui.close();
+                            }
+                        })
+                        .0
+                        .on_hover_text("Delete this instruction from the set");
+
+                        // Back to the row, not to the top of the window.
+                        if by_key {
+                            menu.request_focus();
                         }
 
                         // Always added: a label that comes and goes shifts widget ids and steals focus.
@@ -332,6 +356,101 @@ mod tests {
             .collect();
 
         assert_eq!(flagged, ["Skipcond =0", ""]);
+    }
+
+    // The menu stayed open on the next instruction, and each further Enter removed one more. Closed,
+    // it left the keyboard at the top of the window.
+    #[test]
+    fn enter_removes_one_instruction_and_stays_in_the_row() {
+        let ctx = egui::Context::default();
+        let mut machine = Machine::new();
+        let names = |machine: &Machine| -> Vec<String> {
+            let definitions = machine.instruction_set.definitions.iter();
+
+            definitions.map(|definition| definition.mnemonic.clone()).collect()
+        };
+        let before = names(&machine);
+
+        // Draws a frame, then a few more for what it changed, and returns the last one's texts.
+        let frame = |machine: &mut Machine, events: Vec<egui::Event>| {
+            let mut texts = Vec::new();
+
+            for events in [events, Vec::new(), Vec::new()] {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1600.0, 900.0),
+                    )),
+                    time: Some(ctx.input(|input| input.time) + 0.1),
+                    events,
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| show(ui, machine));
+                output.textures_delta.clear();
+                texts = output
+                    .shapes
+                    .iter()
+                    .filter_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(text) => Some((
+                            text.galley.text().to_string(),
+                            text.visual_bounding_rect().center(),
+                        )),
+                        _ => None,
+                    })
+                    .collect();
+            }
+
+            texts
+        };
+        let key = |key| {
+            [true, false]
+                .map(|pressed| egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                })
+                .to_vec()
+        };
+
+        // The third one's menu, opened with the mouse, then Tab until what is in it has the focus.
+        let texts = frame(&mut machine, Vec::new());
+        let (_, at) = texts.iter().filter(|(text, _)| text == "Remove").nth(2).unwrap();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: *at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut machine, vec![egui::Event::PointerMoved(*at), button(true), button(false)]);
+
+        let inside = format!("Remove {}", before[2]);
+        let focused = |at: egui::Pos2| {
+            ctx.memory(|memory| memory.focused())
+                .and_then(|id| ctx.read_response(id))
+                .is_some_and(|response| response.rect.contains(at))
+        };
+        let reached = (0..300).any(|_| {
+            let texts = frame(&mut machine, key(egui::Key::Tab));
+            let (_, item) = texts.iter().find(|(text, _)| *text == inside).unwrap();
+
+            focused(*item)
+        });
+        assert!(reached, "{inside}");
+
+        let texts = frame(&mut machine, key(egui::Key::Enter));
+        assert!(!texts.iter().any(|(text, _)| text.starts_with("Remove ")), "{texts:?}");
+        assert!(focused(*at));
+
+        // They only open and close the next one's menu.
+        for _ in 0..4 {
+            frame(&mut machine, key(egui::Key::Enter));
+        }
+
+        let mut left = before;
+        left.remove(2);
+        assert_eq!(names(&machine), left);
     }
 
     // Renamed OUT to Halt and blanked INC: names the memory shows alike or blank, and .asm loses.

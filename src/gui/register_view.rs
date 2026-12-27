@@ -40,17 +40,19 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
     let column = ui.spacing().interact_size.x;
     let columns = if radix { 3.0 } else { 2.0 };
     let roomy = columns * column + (columns - 1.0) * ui.spacing().item_spacing.x;
+    // A wide one has room to say what the letters stand for.
+    let named = ui.available_width() >= roomy + 180.0;
     let column = if ui.available_width() < roomy { 0.0 } else { column };
 
     egui::Grid::new("register_grid")
         .striped(true)
         .min_col_width(column)
         .show(ui, |ui| {
-            ui.label("Reg");
-            ui.label("Dec");
+            ui.weak("Reg");
+            ui.weak("Dec");
 
             if radix {
-                ui.label(if format.radix == 16 {
+                ui.weak(if format.radix == 16 {
                     "Hex".to_string()
                 } else {
                     format!("Base {}", format.radix)
@@ -74,6 +76,12 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
                 if radix {
                     ui.label(text(format.text(shown, digits)))
                         .on_hover_text(bases(value, shown, format));
+                }
+
+                if named {
+                    let (long, _) = description.split_once(':').unwrap_or((description, ""));
+
+                    ui.weak(long).on_hover_text(description);
                 }
 
                 ui.end_row();

@@ -13,6 +13,8 @@ const CONSOLE_HEIGHT: f32 = 120.0;
 const MIN_CONSOLE_HEIGHT: f32 = 60.0;
 // The memory's heading, column names, and three rows.
 const MIN_CARD_HEIGHT: f32 = 168.0;
+// What the smallest window leaves a card with the task of an exercise above it.
+const LOWEST_CARD_HEIGHT: f32 = 152.0;
 
 // A card filling the rectangle it is given; debug builds outline it in red.
 fn panel(ui: &mut Ui, rect: egui::Rect, add: impl FnOnce(&mut Ui)) {
@@ -49,15 +51,15 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     exercise_mode::task_line(ui, state);
 
     let advanced = state.advanced;
-    let assembly = state.mode == UiMode::Assembly;
 
     ui.add_space(4.0);
 
+    let address_bus_height = if advanced { address_bus_view::HEIGHT } else { 0.0 };
+    let buses = data_bus_view::HEIGHT + address_bus_height;
+
     if state.show_console || !advanced {
         // The console gives way first, so the cards keep the memory's few rows.
-        let address_bus_height = if advanced { address_bus_view::HEIGHT } else { 0.0 };
-        let room =
-            ui.available_height() - MIN_CARD_HEIGHT - data_bus_view::HEIGHT - address_bus_height;
+        let room = ui.available_height() - MIN_CARD_HEIGHT - buses;
 
         egui::Panel::bottom("console_panel")
             .resizable(true)
@@ -68,6 +70,28 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
                 console_view::show(ui, &mut state.machine);
             });
     }
+
+    // Zoomed in, a window can be too low for the cards. They scroll then, or the data bus would lie
+    // over the console, which stays in sight for the numbers a program asks for.
+    egui::ScrollArea::vertical()
+        .id_salt("cards_scroll")
+        .auto_shrink([false, false])
+        // Its own least height would lie over the console where even less is left.
+        .min_scrolled_height(0.0)
+        .show(ui, |ui| {
+            let height = ui.available_height().max(LOWEST_CARD_HEIGHT + buses);
+            let size = egui::vec2(ui.available_width(), height);
+            let rect = Rect::from_min_size(ui.cursor().min, size);
+
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                cards(ui, state);
+            });
+        });
+}
+
+fn cards(ui: &mut Ui, state: &mut AppState) {
+    let advanced = state.advanced;
+    let assembly = state.mode == UiMode::Assembly;
 
     // The simple view is always the memory next to the registers.
     let [memory, registers, control_unit, cpu] = if advanced {

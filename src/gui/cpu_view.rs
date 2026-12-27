@@ -61,13 +61,14 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
             machine.edit_acc(format.value(word));
         }
 
-        // The zero lamp: said in words too, not only by colour.
-        if machine.cpu.acc == 0 {
-            ui.colored_label(ui.visuals().warn_fg_color, "= 0")
+        // The zero lamp: said in words too, not only by colour, and never broken over two lines.
+        let lamp = if machine.cpu.acc == 0 {
+            egui::RichText::new("= 0").color(ui.visuals().warn_fg_color)
         } else {
-            ui.weak("not 0")
-        }
-        .on_hover_text(
+            egui::RichText::new("not 0").weak()
+        };
+
+        ui.add(egui::Label::new(lamp).extend()).on_hover_text(
             "Whether the accumulator is zero, which is what TST, JZ and the =0: micro steps test",
         );
     });

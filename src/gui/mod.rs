@@ -14,7 +14,7 @@ pub mod trace_view;
 
 use std::ops::RangeInclusive;
 
-use egui::{KeyboardShortcut, Ui};
+use egui::{Button, KeyboardShortcut, Response, Stroke, StrokeKind, TextEdit, Ui, vec2};
 
 use crate::machine::{DataEncoding, Format, InstructionSet, Machine, MicroOp};
 
@@ -22,18 +22,68 @@ use crate::machine::{DataEncoding, Format, InstructionSet, Machine, MicroOp};
 pub fn action(
     ui: &mut Ui,
     enabled: bool,
-    label: &str,
+    button: Button,
     hint: &str,
     shortcut: KeyboardShortcut,
 ) -> bool {
     let pressed = enabled && ui.input_mut(|input| input.consume_shortcut(&shortcut));
     let hint = format!("{hint} ({})", ui.ctx().format_shortcut(&shortcut));
 
-    ui.add_enabled(enabled, egui::Button::new(label))
+    ui.add_enabled(enabled, button)
         .on_hover_text(&hint)
         .on_disabled_hover_text(&hint)
         .clicked()
         || pressed
+}
+
+// A text field with an edge: egui draws none, and on the page it looked like loose text.
+pub fn text_field(ui: &mut Ui, field: TextEdit, width: f32) -> Response {
+    let edge = Stroke::new(1.0, ui.visuals().widgets.inactive.bg_fill);
+    let size = vec2(width, ui.spacing().interact_size.y);
+
+    let response = ui
+        .scope(|ui| {
+            let widgets = &mut ui.visuals_mut().widgets;
+            widgets.inactive.bg_stroke = edge;
+            widgets.hovered.bg_stroke = edge;
+
+            ui.add_sized(size, field)
+        })
+        .inner;
+
+    if response.has_focus() {
+        let accent = Stroke::new(1.5, ui.visuals().selection.bg_fill);
+        let radius = ui.visuals().widgets.inactive.corner_radius;
+
+        ui.painter()
+            .rect_stroke(response.rect, radius, accent, StrokeKind::Inside);
+    }
+
+    response
+}
+
+// Sticking to the bottom lands a frame late, so a list that grew gets one more frame, idle or not.
+// Returns the length of the frame before.
+pub fn settle(ui: &Ui, id: &str, length: usize) -> usize {
+    let id = egui::Id::unique(id);
+    let before = ui.data_mut(|data| std::mem::replace(data.get_temp_mut_or(id, 0), length));
+
+    if before != length {
+        ui.ctx().request_repaint();
+    }
+
+    before
+}
+
+// The entries of a list at the side: the whole row can be clicked.
+pub fn entry(ui: &mut Ui, picked: bool, title: &str, mark: &str) -> Response {
+    let width = ui.available_width();
+
+    ui.add(
+        Button::selectable(picked, title)
+            .right_text(mark)
+            .min_size(vec2(width, 0.0)),
+    )
 }
 
 // Micro steps only some machines use; they get a button when the loaded set has them.

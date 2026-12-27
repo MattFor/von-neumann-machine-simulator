@@ -1,5 +1,6 @@
 use egui::containers::menu::{MenuButton, MenuConfig};
-use egui::{Key, KeyboardShortcut, Modifiers, PopupCloseBehavior, Ui};
+use egui::gui_zoom::{kb_shortcuts, zoom_in, zoom_out};
+use egui::{Button, Context, Key, KeyboardShortcut, Modifiers, PopupCloseBehavior, ThemePreference, Ui, vec2};
 
 use super::gui_state::{AppState, MAX_SPEED, MIN_SPEED, PRESETS, PROGRAM_FILES};
 use crate::gui::action;
@@ -12,6 +13,12 @@ const STEP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F10);
 const BACK: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F9);
 const RESTART: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F6);
 const RESET: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::R);
+
+// Further in, the smallest window cuts off the View menu, and with it the way back.
+pub const MAX_ZOOM: f32 = 2.0;
+
+pub const HINT_RESTORE: &str = "Your changes to the instruction set are gone for good; save the set \
+                                first to keep them. The memory stays";
 
 // A menu of the kinds of file something can be saved as.
 pub fn kind_menu(ui: &mut Ui, label: &str, hint: &str, kinds: &[(&str, &str)]) -> Option<usize> {
@@ -40,7 +47,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         if action(
             ui,
             true,
-            "Open",
+            Button::new("Open"),
             "Open a program file, a Johnny .ram file, an .asm text file or a MARIE .mas file",
             OPEN,
         ) {
@@ -64,7 +71,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         } else if action(
             ui,
             true,
-            "Save",
+            Button::new("Save"),
             "Save the program and the instruction set to a file; name it .ram for a Johnny file, .asm \
              for text or .mas for MARIE",
             SAVE,
@@ -97,23 +104,24 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
 
         let halted = state.machine.halted;
 
-        let (label, hint) = if state.running {
-            ("\u{23F8} Pause", "Pause the running program")
+        let (button, hint) = if state.running {
+            (Button::new("\u{23F8} Pause"), "Pause the running program")
         } else {
             (
-                "\u{25B6} Run",
+                Button::new("\u{25B6} Run").selected(true),
                 "Run the program at the chosen speed. One that has halted starts over",
             )
         };
 
-        if action(ui, true, label, hint, RUN) {
+        // As wide for Run as for Pause, so that the buttons after it stay under the pointer.
+        if action(ui, true, button.min_size(vec2(72.0, 0.0)), hint, RUN) {
             state.run_or_pause();
         }
 
         if action(
             ui,
             state.machine.can_go_back(),
-            "\u{23EE} Back",
+            Button::new("\u{23EE} Back"),
             "Undo the last step or micro step: memory, registers, console and input go back to \
              how they were. Loading a program, Reset, Clear and editing memory start afresh",
             BACK,
@@ -124,17 +132,19 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         if action(
             ui,
             !halted,
-            "\u{23ED} Step",
+            Button::new("\u{23ED} Step"),
             "Carry out one whole instruction",
             STEP,
         ) {
             state.step();
         }
 
+        ui.separator();
+
         if action(
             ui,
             true,
-            "\u{21BB} Restart",
+            Button::new("Restart"),
             "Start over: the memory as it was loaded or typed, and Reset",
             RESTART,
         ) {
@@ -144,7 +154,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         if action(
             ui,
             true,
-            "\u{27F2} Reset",
+            Button::new("Reset"),
             "Put the registers and the console back to the start; the memory stays as the \
              program left it",
             RESET,
@@ -176,16 +186,52 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             ui.separator();
         }
 
-        ui.label("Speed");
-        ui.spacing_mut().slider_width = (room - 150.0).clamp(64.0, 120.0);
+        ui.horizontal(|ui| {
+            ui.label("Speed");
+            ui.spacing_mut().slider_width = (room - 150.0).clamp(64.0, 120.0);
 
-        ui.add(
-            egui::Slider::new(&mut state.speed, MIN_SPEED..=MAX_SPEED)
-                .logarithmic(true)
-                .suffix("/s"),
-        )
-        .on_hover_text("Instructions per second while running");
+            ui.add(
+                egui::Slider::new(&mut state.speed, MIN_SPEED..=MAX_SPEED)
+                    .logarithmic(true)
+                    .suffix("/s"),
+            )
+            .on_hover_text("Instructions per second while running");
+        });
     });
+}
+
+// egui zooms by these keys at the end of a frame and goes on to 500%, so at MAX_ZOOM they are taken
+// away from it.
+pub fn limit_zoom(ctx: &Context) {
+    if ctx.zoom_factor() >= MAX_ZOOM {
+        ctx.input_mut(|input| {
+            input.consume_shortcut(&kb_shortcuts::ZOOM_IN);
+            input.consume_shortcut(&kb_shortcuts::ZOOM_IN_SECONDARY);
+        });
+    }
+}
+
+// The buttons of egui's zoom_menu_buttons, which know no other limit than its own.
+fn zoom_buttons(ui: &mut Ui) {
+    let zoom = ui.ctx().zoom_factor();
+    let reset: fn(&Context) = |ctx| ctx.set_zoom_factor(1.0);
+
+    for (label, shortcut, enabled, change) in [
+        ("Zoom In", kb_shortcuts::ZOOM_IN, zoom < MAX_ZOOM, zoom_in as fn(&Context)),
+        ("Zoom Out", kb_shortcuts::ZOOM_OUT, zoom > 0.2, zoom_out),
+        ("Reset Zoom", kb_shortcuts::ZOOM_RESET, zoom != 1.0, reset),
+    ] {
+        let mut button = Button::new(label);
+
+        // In a browser the keys zoom the page.
+        if ui.ctx().options(|options| options.zoom_with_keyboard) {
+            button = button.shortcut_text(ui.ctx().format_shortcut(&shortcut));
+        }
+
+        if ui.add_enabled(enabled, button).clicked() {
+            change(ui.ctx());
+        }
+    }
 }
 
 // Which cards the advanced view shows, the zoom and the theme.
@@ -227,9 +273,23 @@ pub fn view_menu(ui: &mut Ui, state: &mut AppState) {
             }
 
             ui.separator();
-            egui::gui_zoom::zoom_menu_buttons(ui);
+            zoom_buttons(ui);
             ui.separator();
-            egui::widgets::global_theme_preference_buttons(ui);
+
+            let mut theme = ui.ctx().options(|options| options.theme_preference);
+
+            ui.horizontal(|ui| {
+                for (preference, label, hint) in [
+                    (ThemePreference::System, "System", "The theme of your system"),
+                    (ThemePreference::Dark, "Dark", "Always the dark theme"),
+                    (ThemePreference::Light, "Light", "Always the light theme"),
+                ] {
+                    ui.selectable_value(&mut theme, preference, label)
+                        .on_hover_text(hint);
+                }
+            });
+
+            ui.ctx().set_theme(theme);
         })
         .0
         .on_hover_text("The cards of the advanced view, the zoom and the theme");

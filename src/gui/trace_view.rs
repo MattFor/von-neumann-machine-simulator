@@ -1,6 +1,6 @@
 use egui::{RichText, TextStyle, Ui};
 
-use super::register_view;
+use super::{register_view, settle};
 use crate::machine::{Machine, Traced};
 
 // What an instruction changed besides the accumulator: "mem[0A] = 5, prints 3".
@@ -117,7 +117,7 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
                     .max_rect(column)
                     .layout(egui::Layout::top_down(align)),
             )
-            .add(egui::Label::new(text.monospace()).truncate().selectable(false));
+            .add(egui::Label::new(text).truncate().selectable(false));
         }
     };
 
@@ -128,6 +128,8 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
     // three rows at least. Whole rows only, or the first one shown is cut through.
     let left = ui.clip_rect().bottom().max(ui.cursor().top() + 3.0 * row) - ui.cursor().top();
     let left = (left / row).floor().max(3.0) * row - 2.0;
+
+    settle(ui, "trace_length", machine.instructions as usize);
 
     if machine.trace.is_empty() {
         ui.weak("Step or run to fill it");
@@ -150,7 +152,8 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
                         RichText::new(machine.instruction(traced.word)),
                         RichText::new(traced.acc.to_string()),
                         RichText::new(changes(machine, traced)),
-                    ],
+                    ]
+                    .map(RichText::monospace),
                 );
             }
         });

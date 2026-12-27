@@ -59,8 +59,13 @@ const DARK: [u32; 8] = [
     0x14161a, 0x1c1f25, 0x2a2e37, 0x363b47, 0x2f343d, 0xd4d7dd, 0x3d7bea, 0xffb454,
 ];
 const LIGHT: [u32; 8] = [
-    0xeef0f3, 0xffffff, 0xe4e7ec, 0xd5d9e0, 0xd3d7dd, 0x22262b, 0x2f6fed, 0xb45f06,
+    0xeef0f3, 0xffffff, 0xdadee5, 0xcacfd8, 0xd3d7dd, 0x22262b, 0x2f6fed, 0xb45f06,
 ];
+
+// What came out right.
+pub fn right(dark: bool) -> Color32 {
+    rgb(if dark { 0x6cc983 } else { 0x1f7a3a })
+}
 
 pub fn apply(ctx: &Context) {
     ctx.set_visuals_of(Theme::Dark, visuals(Visuals::dark(), DARK));
@@ -104,6 +109,7 @@ fn visuals(mut visuals: Visuals, palette: [u32; 8]) -> Visuals {
     visuals.window_corner_radius = radius;
     visuals.menu_corner_radius = radius;
     visuals.extreme_bg_color = background;
+    visuals.text_edit_bg_color = Some(card);
     visuals.faint_bg_color = card.lerp_to_gamma(text, 0.05);
     visuals.selection.bg_fill = accent;
     visuals.selection.stroke = Stroke::new(1.0, Color32::WHITE);
@@ -116,6 +122,8 @@ fn visuals(mut visuals: Visuals, palette: [u32; 8]) -> Visuals {
         Color32::from_rgb(0xc6, 0x28, 0x28)
     };
     visuals.slider_trailing_fill = true;
+    // Whole sentences are set in it, which egui's own 0.6 left too faint on the light page.
+    visuals.weak_text_alpha = 0.72;
 
     let widgets = &mut visuals.widgets;
 
@@ -162,9 +170,8 @@ mod tests {
         let ctx = Context::default();
         apply(&ctx);
 
-        // The toolbar and the theme buttons, then the breakpoint and the micro step list.
-        let buttons = "\u{25B6}\u{23F8}\u{23EE}\u{23ED}\u{21BB}\u{27F2}\
-                       \u{2600}\u{1F319}\u{1F4BB}";
+        // The toolbar, then the breakpoint and the micro step list.
+        let buttons = "\u{25B6}\u{23F8}\u{23EE}\u{23ED}";
 
         for (font, symbols) in [
             (egui::FontId::proportional(14.0), buttons),
@@ -197,7 +204,7 @@ mod tests {
                 Theme::Light,
                 visuals(Visuals::light(), LIGHT),
                 Color32::from_rgb(0xb4, 0xba, 0xc4),
-                Color32::from_rgb(0xe4, 0xe7, 0xec),
+                Color32::from_rgb(0xda, 0xde, 0xe5),
             ),
             (
                 Theme::Dark,
@@ -252,6 +259,15 @@ mod tests {
         for (dark, bg) in [(true, rgb(DARK[0])), (false, rgb(LIGHT[0]))] {
             let ab = address_bus(dark);
             let db = data_bus(dark);
+            let (base, palette) = if dark {
+                (Visuals::dark(), DARK)
+            } else {
+                (Visuals::light(), LIGHT)
+            };
+            let weak = bg.blend(visuals(base, palette).weak_text_color());
+
+            assert!(contrast(right(dark), bg) >= 4.5);
+            assert!(contrast(weak, bg) >= 4.5);
 
             for colors in [ab, db] {
                 assert!(contrast(colors.bar_text, colors.bar_fill) >= 7.0);

@@ -45,8 +45,8 @@ ten steps runs on into the next code's block, as in Johnny, so that block must s
 with its rest. A set that does not fit is refused with the reason, and nothing is
 written. The other format settings, like the accumulator range, are not saved.
 
-Once the set or its format matches none of the presets, the picker says **Custom**.
-Picking the machine again gives it its own set back and keeps the memory.
+Once the set or its format matches none of the presets, the picker says **Custom**, and
+its list offers to put the machine's own set back. That keeps the memory.
 
 ## Instructions
 

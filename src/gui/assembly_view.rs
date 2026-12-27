@@ -1,6 +1,6 @@
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align2, CursorIcon, Frame, Key, KeyboardShortcut, Modifiers, Rect, Sense, Shape, TextBuffer,
+    Align2, Button, CursorIcon, Frame, Key, KeyboardShortcut, Modifiers, Rect, Sense, Shape, TextBuffer,
     TextEdit, TextStyle, Ui, pos2, vec2,
 };
 
@@ -8,6 +8,9 @@ use super::{action, memory_view};
 use crate::app::source::Source;
 use crate::assembler::code_end;
 use crate::machine::Machine;
+
+// The height of a line of text, roomier than the font's own.
+const LINE: f32 = 18.0;
 
 const ASSEMBLE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter);
 
@@ -34,7 +37,7 @@ pub fn show(ui: &mut Ui, machine: &mut Machine, source: &mut Source, machine_id:
         assemble = action(
             ui,
             true,
-            "Assemble",
+            Button::new("Assemble"),
             "Put this text into the memory, ready to start. Run and Step do it by themselves \
              after a change",
             ASSEMBLE,
@@ -120,8 +123,8 @@ fn editor(
     let digits = |count: usize| count.to_string().len().max(2) as f32;
 
     // A dot for a breakpoint, the line number and the address.
-    let numbers = glyph * (1.5 + digits(source.text.lines().count()));
-    let gutter = numbers + glyph * (format.operand_digits as f32 + 2.5);
+    let numbers = glyph * (2.0 + digits(source.text.lines().count()));
+    let gutter = numbers + glyph * (format.operand_digits as f32 + 3.5);
 
     let (text, comment) = (ui.visuals().text_color(), ui.visuals().weak_text_color());
     let code_font = font.clone();
@@ -133,7 +136,12 @@ fn editor(
             let (code, rest) = line.split_at(code_end(line));
 
             for (part, color) in [(code, text), (rest, comment)] {
-                job.append(part, 0.0, TextFormat::simple(code_font.clone(), color));
+                let format = TextFormat {
+                    line_height: Some(LINE),
+                    ..TextFormat::simple(code_font.clone(), color)
+                };
+
+                job.append(part, 0.0, format);
             }
         }
 
@@ -198,7 +206,15 @@ fn editor(
         let rect = Rect::from_x_y_ranges(area.x_range(), *top..=*bottom);
         let fill = memory_view::highlight(ui.visuals().dark_mode);
 
-        ui.painter().set(backdrop, Shape::rect_filled(rect, 2.0, fill));
+        let bar = Rect::from_min_size(rect.min, vec2(3.0, rect.height()));
+
+        ui.painter().set(
+            backdrop,
+            Shape::Vec(vec![
+                Shape::rect_filled(rect, 2.0, fill),
+                Shape::rect_filled(bar, 0.0, ui.visuals().warn_fg_color),
+            ]),
+        );
 
         if moved {
             ui.scroll_to_rect(rect, None);
@@ -221,9 +237,12 @@ fn editor(
             comment
         };
 
+        // The middle of the first row of the line.
+        let middle = top + LINE / 2.0;
+
         painter.text(
-            pos2(area.left() + numbers, *top),
-            Align2::RIGHT_TOP,
+            pos2(area.left() + numbers, middle),
+            Align2::RIGHT_CENTER,
             line,
             font.clone(),
             color,
@@ -231,8 +250,8 @@ fn editor(
 
         if let Some(address) = address_of(line) {
             painter.text(
-                pos2(area.left() + gutter - glyph * 1.5, *top),
-                Align2::RIGHT_TOP,
+                pos2(area.left() + gutter - glyph * 1.5, middle),
+                Align2::RIGHT_CENTER,
                 format.operand_text(address.into()),
                 font.clone(),
                 text,
@@ -240,8 +259,8 @@ fn editor(
 
             if machine.breakpoints.contains(&address) {
                 painter.text(
-                    pos2(area.left(), *top),
-                    Align2::LEFT_TOP,
+                    pos2(area.left() + 4.0, middle),
+                    Align2::LEFT_CENTER,
                     "\u{25CF}",
                     font.clone(),
                     ui.visuals().error_fg_color,
