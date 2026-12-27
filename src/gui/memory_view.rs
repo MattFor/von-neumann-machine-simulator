@@ -10,6 +10,9 @@ const ADDRESS_BUS_LIGHT: egui::Color32 = egui::Color32::from_rgb(202, 237, 230);
 
 const SCROLL_TO: &str = "memory_scroll_to";
 
+// Beside the numbers in their fields, so that one like MARIE's -32768 fits in the smallest window.
+const PADDING: f32 = 4.0;
+
 // The row of the next instruction.
 pub fn highlight(dark: bool) -> egui::Color32 {
     if dark { HIGHLIGHT_DARK } else { HIGHLIGHT_LIGHT }
@@ -60,17 +63,56 @@ const COLUMN_HEADERS: [Header; 5] = [
 ];
 
 // The widths of the columns for `room`, which has the gaps taken off. The last is 0 in a card too
-// narrow to say what a cell does.
-fn columns(room: f32, address: f32, gap: f32) -> [f32; 5] {
+// narrow to say what a cell does. `operand` and `value` are what the longest numbers need: with
+// long words the names of the instructions give way, and then the columns are wider than the room.
+fn columns(room: f32, address: f32, operand: f32, value: f32, gap: f32) -> [f32; 5] {
     let rest = room - address;
-    let wide = [112.0, 60.0, 76.0];
+    let wide = [112.0, operand.max(60.0), value.max(76.0)];
     let effect = rest - wide.iter().sum::<f32>() - gap;
 
     if effect >= 170.0 {
         [address, wide[0], wide[1], wide[2], effect]
     } else {
-        [address, rest * 0.46, rest * 0.23, rest * 0.31, 0.0]
+        let operand = operand.max(rest * 0.23);
+        let value = value.max((rest - operand) * 0.4);
+
+        // At the least a few letters: hovered over, it shows the whole name.
+        [address, (rest - operand - value).max(58.0), operand, value, 0.0]
     }
+}
+
+fn column_widths(ui: &Ui, set: &InstructionSet) -> [f32; 5] {
+    let format = set.format;
+    let font = egui::TextStyle::Monospace.resolve(ui.style());
+    let glyph = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
+    let gap = ui.spacing().item_spacing.x;
+    // The digits, and the dot of a breakpoint beside them.
+    let address = glyph * format.operand_digits as f32 + 26.0;
+    // Which digit is the widest depends on the font.
+    let operands: Vec<String> = (0..format.radix as i32)
+        .map(|digit| format.text(digit, 1).repeat(format.operand_digits as usize))
+        .collect();
+    let values = [set.values().start().to_string(), set.values().end().to_string()];
+
+    columns(
+        ui.available_width() - 3.0 * gap,
+        address.max(52.0),
+        field_width(ui, &operands),
+        field_width(ui, &values),
+        gap,
+    )
+}
+
+// The widest a number field gets that shows any of the texts.
+fn field_width(ui: &Ui, texts: &[String]) -> f32 {
+    let font = ui.style().drag_value_text_style.resolve(ui.style());
+    let widest = texts
+        .iter()
+        .map(|text| ui.fonts_mut(|fonts| fonts.layout_no_wrap(text.clone(), font.clone(), egui::Color32::WHITE)))
+        .map(|galley| galley.size().x)
+        .fold(0.0, f32::max);
+
+    (widest + 2.0 * PADDING).ceil()
 }
 
 // The code and operand a fetch of the cell gives, and which definition the executor runs for them.
@@ -105,7 +147,14 @@ pub fn show(ui: &mut Ui, machine: &mut Machine, by_hand: bool) {
         }
     });
 
-    memory_grid_panel(ui, machine);
+    let widths = column_widths(ui, &machine.instruction_set);
+    let gaps = 3.0 * ui.spacing().item_spacing.x;
+    // Only a word of many digits is, in a small card.
+    let wider = widths.iter().sum::<f32>() + gaps > ui.available_width() + 0.5;
+
+    egui::ScrollArea::new([wider, false])
+        .id_salt("memory_wide")
+        .show(ui, |ui| memory_grid_panel(ui, machine, widths));
 
     // Shown before this frame's edits, so a changed value gets a repaint instead of discarding
     // consecutive frames while dragging.
@@ -127,7 +176,7 @@ fn address_bus_value(machine: &Machine) -> String {
     }
 }
 
-fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
+fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine, widths: [f32; 5]) {
     // The cells the next fetch and ram->db use, also when a smaller format left the registers
     // outside.
     let next = machine.next_cell() as usize;
@@ -138,11 +187,6 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
     let (max_code, max_operand, _) = set.limits();
     let cells = set.format.cells();
     let font = egui::TextStyle::Monospace.resolve(ui.style());
-    let glyph = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
-    let gap = ui.spacing().item_spacing.x;
-    // The digits, and the dot of a breakpoint beside them.
-    let address = glyph * (set.format.operand_digits as f32 + 2.0) + 14.0;
-    let widths = columns(ui.available_width() - 3.0 * gap, address.max(52.0), gap);
     let [address_width, instruction_width, operand_width, value_width, effect_width] = widths;
 
     egui::Grid::new("memory_header").show(ui, |ui| {
@@ -202,8 +246,7 @@ fn memory_grid_panel(ui: &mut Ui, machine: &mut Machine) {
             // relative to `first_address`.
             let first_address = rows.start;
 
-            // So that a value like MARIE's -32768 fits its column in the smallest window.
-            ui.spacing_mut().button_padding.x = 4.0;
+            ui.spacing_mut().button_padding.x = PADDING;
 
             egui::Grid::new("memory_grid")
                 .striped(true)
@@ -547,13 +590,50 @@ mod tests {
     #[test]
     fn what_a_cell_does_shows_only_where_there_is_room_for_it() {
         for room in [205.0, 400.0, 500.0, 760.0, 1100.0] {
-            let widths = columns(room, 52.0, 8.0);
+            let widths = columns(room, 52.0, 30.0, 46.0, 8.0);
             let gap = if widths[4] > 0.0 { 8.0 } else { 0.0 };
 
             assert!((widths.iter().sum::<f32>() + gap - room).abs() < 0.01, "{widths:?}");
             assert_eq!(widths[4] > 0.0, room >= 480.0, "{room}");
             // -32768 needs about this much.
             assert!(widths[3] >= 46.0, "{widths:?}");
+        }
+    }
+
+    // MARIE in binary: twelve digits of operand pushed the value out of the card.
+    #[test]
+    fn a_number_of_many_digits_gets_the_width_it_needs() {
+        let ctx = egui::Context::default();
+        crate::gui::theme::apply(&ctx);
+        let mut machine = Machine::new();
+        machine.instruction_set = InstructionSet::marie();
+        machine.instruction_set.format.radix = 2;
+        machine.instruction_set.format.code_digits = 4;
+        machine.instruction_set.format.operand_digits = 12;
+        machine.instruction_set.check().unwrap();
+        machine.memory.load(&[0x8000]);
+
+        // The memory's share of a 1180 wide window with every card shown, and of the simple view.
+        for width in [358.0, 700.0] {
+            let (used, shapes) = draw(&ctx, &mut machine, width, false, 3);
+            let shown = |number: &str| {
+                shapes
+                    .iter()
+                    .find_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(text) if text.galley.text() == number => {
+                            Some((text.visual_bounding_rect(), clipped.clip_rect))
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("no {number}"))
+            };
+            let (value, clip) = shown("-32768");
+            let (title, _) = shown(if width > 400.0 { "Value" } else { "Val" });
+
+            assert!(used <= width + 0.5, "{width}: {used}");
+            assert!(clip.contains_rect(value), "{width}: {value:?} {clip:?}");
+            // Each number stands under its title.
+            assert!((title.center().x - value.center().x).abs() < 2.0, "{width}: {title:?} {value:?}");
         }
     }
 
