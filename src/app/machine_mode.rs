@@ -76,6 +76,8 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     egui::ScrollArea::vertical()
         .id_salt("cards_scroll")
         .auto_shrink([false, false])
+        // Its own least height would lie over the console where even less is left.
+        .min_scrolled_height(0.0)
         .show(ui, |ui| {
             let height = ui.available_height().max(LOWEST_CARD_HEIGHT + buses);
             let size = egui::vec2(ui.available_width(), height);

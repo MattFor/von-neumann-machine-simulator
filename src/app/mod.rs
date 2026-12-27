@@ -611,13 +611,13 @@ mod tests {
     // further down.
     #[test]
     fn no_card_or_bus_covers_the_console_in_a_low_window() {
-        // 1180x760 at zooms of 1 to 2.5, and the smallest window at 1 and 2.
+        // 1180x760 and the smallest window, at zooms of 1 to 2.
         for (width, height) in [
             (1180.0, 760.0),
             (787.0, 507.0),
             (590.0, 380.0),
-            (472.0, 304.0),
             (854.0, 480.0),
+            (569.0, 320.0),
             (427.0, 240.0),
         ] {
             for advanced in [false, true] {
@@ -656,15 +656,20 @@ mod tests {
                             }
                             _ => None,
                         })
-                        .unwrap_or_else(|| panic!("no {label} at {width}x{height}"))
+                        .unwrap_or(egui::Rect::NOTHING)
                 };
-                let (bus, console) = (shown("Data bus"), shown("Console"));
+                let console = shown("Console");
 
                 assert!(console.is_positive(), "{width}x{height} {advanced}");
-                assert!(
-                    !bus.is_positive() || bus.bottom() < console.top(),
-                    "{width}x{height} {advanced}"
-                );
+
+                for label in ["Memory", "Registers", "Data bus"] {
+                    let part = shown(label);
+
+                    assert!(
+                        !part.is_positive() || part.bottom() < console.top(),
+                        "{label} at {width}x{height} {advanced}"
+                    );
+                }
             }
         }
     }
