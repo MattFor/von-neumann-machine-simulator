@@ -607,6 +607,68 @@ mod tests {
         }
     }
 
+    // Zoomed in, the data bus lay over the console, and the second row of the top bar pushed it
+    // further down.
+    #[test]
+    fn no_card_or_bus_covers_the_console_in_a_low_window() {
+        // 1180x760 at zooms of 1 to 2.5, and the smallest window at 1 and 2.
+        for (width, height) in [
+            (1180.0, 760.0),
+            (787.0, 507.0),
+            (590.0, 380.0),
+            (472.0, 304.0),
+            (854.0, 480.0),
+            (427.0, 240.0),
+        ] {
+            for advanced in [false, true] {
+                let mut app = VnmApp {
+                    state: AppState::new(),
+                    zoom: 1.0,
+                    fitted: 0.0,
+                };
+                app.state.advanced = advanced;
+
+                let ctx = egui::Context::default();
+                crate::gui::theme::apply(&ctx);
+                let mut shapes = Vec::new();
+
+                for frame in 0..3 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, height),
+                        )),
+                        time: Some(frame as f64),
+                        ..Default::default()
+                    };
+                    let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+                    output.textures_delta.clear();
+                    shapes = output.shapes;
+                }
+
+                // The bus is drawn also where it is scrolled out of sight: what counts is what shows.
+                let shown = |label: &str| {
+                    shapes
+                        .iter()
+                        .find_map(|clipped| match &clipped.shape {
+                            egui::Shape::Text(text) if text.galley.text() == label => {
+                                Some(text.visual_bounding_rect().intersect(clipped.clip_rect))
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or_else(|| panic!("no {label} at {width}x{height}"))
+                };
+                let (bus, console) = (shown("Data bus"), shown("Console"));
+
+                assert!(console.is_positive(), "{width}x{height} {advanced}");
+                assert!(
+                    !bus.is_positive() || bus.bottom() < console.top(),
+                    "{width}x{height} {advanced}"
+                );
+            }
+        }
+    }
+
     // Sticking to the bottom lands a frame late, and after the last step no other frame came.
     #[test]
     fn the_trace_shows_its_last_row_once_the_app_is_idle() {
