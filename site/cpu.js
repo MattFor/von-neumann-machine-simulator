@@ -74,13 +74,67 @@ if (typeof document === "undefined") {
         });
     }, { rootMargin: "0px 0px -25% 0px" });
     document.documentElement.classList.add("js");
-    for (const part of document.querySelectorAll(".list tbody tr, .merge")) seen.observe(part);
+    for (const part of document.querySelectorAll(".list tbody tr")) seen.observe(part);
 
     // The full-size picture in the theme that shows.
     for (const link of document.querySelectorAll(".larger")) link.onclick = () => { link.href = link.querySelector("img").currentSrc; };
 
     picture();
     machine();
+    if (!still) zipper();
+
+    // The seam between students and teachers closes while the page scrolls, then their two colours become one.
+    function zipper() {
+        document.documentElement.classList.add("zips");
+        const both = document.querySelector(".both"), spread = document.querySelector(".spread"), one = document.querySelector(".one");
+        const svg = document.querySelector(".zip"), [gap, left, right, pull] = svg.children;
+        const narrow = matchMedia("(max-width: 1000px)"), MIDDLE = 60, TOOTH = 6, PITCH = 18;
+        const clamp = (n) => Math.min(1, Math.max(0, n)), soft = (n) => clamp(n) ** 2 * (3 - 2 * clamp(n));
+        let height = 0, now = null, frame = 0, before = 0;
+
+        function draw([closed, merged]) {
+            // Beside the columns there is room for 30 px on each side; a narrow page has a strip of its own.
+            const slider = 16 + closed * (height - 62), wide = narrow.matches ? 46 : 30, reach = Math.min(240, height * .45);
+            const l = [], r = [];
+            for (let y = 0, side = 1; y < height; y += PITCH / 2, side = -side) {
+                for (const at of [y + 1.5, Math.min(height, y + PITCH / 2 - 1.5)]) {
+                    const open = wide * soft((at - slider) / reach) * soft((height - at) / reach);
+                    l.push(`${(MIDDLE - open + side * TOOTH).toFixed(1)} ${at}`);
+                    r.push(`${(MIDDLE + open + side * TOOTH).toFixed(1)} ${at}`);
+                }
+            }
+            gap.setAttribute("d", `M0 0H120V${height}H0Z`);
+            left.setAttribute("d", `M0 0H${MIDDLE}L${l.join("L")}L${MIDDLE} ${height}H0Z`);
+            right.setAttribute("d", `M120 0H${MIDDLE}L${r.join("L")}L${MIDDLE} ${height}H120Z`);
+            pull.setAttribute("transform", `translate(${MIDDLE} ${slider.toFixed(1)})`);
+            one.style.opacity = merged.toFixed(3);
+        }
+
+        // Starts when the seam is low in the window. Ends when all of it is well in view and the two halves have been seen.
+        function aim() {
+            const top = svg.getBoundingClientRect().top, passed = .75 * innerHeight - top;
+            const left = Math.max(top + height - .6 * innerHeight, spread.getBoundingClientRect().top + 40);
+            return [clamp(passed / (passed + left)), clamp(.15 - left / (.3 * innerHeight))];
+        }
+
+        // Follows the scroll with a little delay, so that a mouse wheel does not make it jump.
+        function follow(time) {
+            const goal = aim(), pace = now ? 1 - Math.exp(-Math.max(0, time - before) / 90) : 1;
+            before = time;
+            now = goal.map((to, i) => !now || Math.abs(to - now[i]) < .001 ? to : now[i] + (to - now[i]) * pace);
+            draw(now);
+            frame = now.some((n, i) => n !== goal[i]) ? requestAnimationFrame(follow) : 0;
+        }
+        const wake = () => { if (!frame) { before = performance.now(); frame = requestAnimationFrame(follow); } };
+        new ResizeObserver(() => {
+            height = narrow.matches ? 280 : spread.offsetHeight;
+            svg.style.height = `${height}px`;
+            now = null;
+            wake();
+        }).observe(both);
+        addEventListener("resize", () => { now = null; wake(); });
+        addEventListener("scroll", wake, { passive: true });
+    }
 
     // A letter zooms the picture to its part; the same letter or the picture itself zooms back.
     function picture() {
