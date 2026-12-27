@@ -48,7 +48,7 @@ pub fn show(ui: &mut Ui, machine: &mut Machine, source: &mut Source, machine_id:
             ui.menu_button("Reload", |ui| {
                 if ui
                     .button("Replace the text with the memory")
-                    .on_hover_text("Your text is gone for good; save it first to keep it")
+                    .on_hover_text("The typed text is gone for good; save it first to keep it")
                     .clicked()
                 {
                     source.write(machine);

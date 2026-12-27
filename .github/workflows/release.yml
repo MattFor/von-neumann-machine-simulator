@@ -1,0 +1,141 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  # A rehearsal: a manual run builds every target and publishes nothing.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  # No version in archive names, so releases/latest/download/ links stay valid.
+  build:
+    name: Build for ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux x86_64, runner: ubuntu-24.04, container: 'ubuntu:22.04', asset: von-neumann-machine-simulator-linux-x86_64.tar.gz }
+          - { name: Linux aarch64, runner: ubuntu-24.04-arm, container: 'ubuntu:22.04', asset: von-neumann-machine-simulator-linux-aarch64.tar.gz }
+          - { name: Windows x86_64, runner: windows-2025, asset: von-neumann-machine-simulator-windows-x86_64.zip }
+          - { name: macOS, runner: macos-15, asset: von-neumann-machine-simulator-macos.tar.gz }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build and archive on Linux
+        if: runner.os == 'Linux'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get -o Acquire::Retries=3 update
+          apt-get -o Acquire::Retries=3 install -y --no-install-recommends build-essential ca-certificates curl libfontconfig1-dev pkg-config
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          PATH=$HOME/.cargo/bin:$PATH
+          cargo build --release --locked
+          [ "$(target/release/von-neumann-machine-simulator run tests/programs/lmc-add.asm --machine lmc --input 12,30)" = "42" ]
+          mkdir -p dist
+          tar -czf "dist/${{ matrix.asset }}" -C target/release von-neumann-machine-simulator -C "$PWD" LICENSE README.md
+
+      - name: Build and archive on Windows
+        if: runner.os == 'Windows'
+        env:
+          # Single executable without needing the Visual C++ runtime.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo build --release --locked
+          out=$(target/release/von-neumann-machine-simulator.exe run tests/programs/lmc-add.asm --machine lmc --input 12,30 | tr -d '\r')
+          [ "$out" = "42" ]
+          mkdir -p dist stage
+          cp target/release/von-neumann-machine-simulator.exe LICENSE README.md stage/
+          pwsh -NoProfile -Command "Compress-Archive -Path stage/* -DestinationPath dist/${{ matrix.asset }}"
+
+      - name: Build and archive on macOS
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+          mkdir -p dist stage
+          lipo -create -output stage/von-neumann-machine-simulator \
+            target/aarch64-apple-darwin/release/von-neumann-machine-simulator \
+            target/x86_64-apple-darwin/release/von-neumann-machine-simulator
+          [ "$(stage/von-neumann-machine-simulator run tests/programs/lmc-add.asm --machine lmc --input 12,30)" = "42" ]
+          tar -czf "dist/${{ matrix.asset }}" -C stage von-neumann-machine-simulator -C "$PWD" LICENSE README.md
+
+      - name: Upload archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.asset }}
+          path: dist/*
+
+  release:
+    name: GitHub release
+    needs: [ci, build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag against the version
+        run: |
+          tag_version=${GITHUB_REF_NAME#v}
+          cargo_version=$(sed -n '/^\[package\]/,/^\[/ s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
+          [ "$tag_version" = "$cargo_version" ] || {
+            echo "::error file=Cargo.toml::Cargo.toml says $cargo_version, the tag says $GITHUB_REF_NAME"
+            exit 1
+          }
+
+      - name: Release notes from the changelog
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          awk -v v="## [$version]" 'index($0, v) == 1 {p = 1; next} /^## \[/ {p = 0} p' CHANGELOG.md > notes.md
+          perl -0pi -e 's/(?<=\S)\n *(?![-*] |#)(?=\S)/ /g' notes.md
+          grep -q '[^[:space:]]' notes.md || {
+            echo "::error file=CHANGELOG.md::nothing under ## [$version]"
+            exit 1
+          }
+
+      - name: Download archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+
+      - name: Create checksums
+        working-directory: dist
+        run: sha256sum -- * > SHA256SUMS
+
+      - name: Attest the build
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
+        with:
+          body_path: notes.md
+          files: dist/*
+          prerelease: ${{ contains(github.ref_name, '-') }}

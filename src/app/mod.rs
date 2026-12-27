@@ -243,7 +243,7 @@ impl VnmApp {
                     (
                         UiMode::Exercises,
                         "Exercises",
-                        "Tasks to program, with a check that runs your program",
+                        "Tasks to program, with a check that tests the program",
                     ),
                     (
                         UiMode::Instructions,

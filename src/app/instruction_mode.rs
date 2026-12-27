@@ -72,7 +72,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
                     }
                 })
                 .response
-                .on_hover_text("This machine, with an instruction set you changed");
+                .on_hover_text("This machine, with a modified instruction set");
             } else if ui
                 .add(egui::Button::new(label).selected(current == Some(preset)))
                 .on_hover_text(format!("{hint}. Switches to this machine"))

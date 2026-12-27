@@ -45,8 +45,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
                   at the bottom."),
             Rows(&[
                 ("More programs", "*Example* has some for every machine."),
-                ("A program of your own", "Write it as text on the *Assembly* tab."),
-                ("Tasks to solve", "The *Exercises* tab has them, and checks your program."),
+                ("Custom program", "Write it as text on the *Assembly* tab."),
+                ("Tasks to solve", "The *Exercises* tab has them, and checks the program."),
                 ("Another machine", "Pick it from the list at the top right."),
                 ("A look inside", "*Advanced*, at the top right, adds the control unit and the \
                                    buttons to drive the machine by hand."),
@@ -96,7 +96,7 @@ const GUIDE: [(&str, &[Section]); 5] = [
             Rows(&[
                 ("*Assemble* Ctrl+Enter", "Puts the text into the memory. *Run*, *Step* and \
                                            *Check* do that first when the text has changed."),
-                ("*Reload*", "Writes the text anew from the cells, without your labels and \
+                ("*Reload*", "Writes the text anew from the cells, without labels and \
                               comments."),
                 ("*Save* Ctrl+S", "On this tab it writes the text as it is, also half typed, to \
                                    an `.asm` file. The other kinds of file get its words, \
@@ -106,7 +106,7 @@ const GUIDE: [(&str, &[Section]); 5] = [
                   breakpoint on it, or hover to see what the line does. Mistakes are listed under \
                   the text with their lines."),
             Text("The words \"not in memory\" mean that the memory still holds another program. \
-                  Text you did not type follows the memory."),
+                  Text that was not typed by hand follows the memory."),
         ]),
         ("Assembly language", &[
             Text("Mnemonics can be in any case. Two that differ only in case can't be used."),
@@ -154,12 +154,12 @@ const GUIDE: [(&str, &[Section]); 5] = [
             Text("An `.asm` file does not say which machine it is for. It opens on the loaded \
                   machine if it fits there, else on the one it fits best. A file with mistakes \
                   opens on the *Assembly* tab."),
-            Text("Text you typed keeps its labels and comments when you save it as `.asm`. \
+            Text("Typed text keeps its labels and comments when saved as `.asm`. \
                   Otherwise cells that hold no instruction come out as `DAT` (MARIE's negative \
                   ones as `DEC`), and a start other than 0 as `END`."),
             Title("Johnny's files"),
             Text("`.ram` and `.mc` files hold no machine. They open into the loaded one when it \
-                  uses Johnny's format (Johnny, Bonsai or your own) and switch to Johnny \
+                  uses Johnny's format (Johnny, Bonsai or a custom format) and switch to Johnny \
                   otherwise. An `.mc` file brings its own fetch, in the block Johnny calls \
                   `FETCH`. Left empty, that block means the usual fetch."),
             Text("*Save Set* writes a set in Johnny's format as `.mc`, fetch included, if the \
@@ -173,14 +173,14 @@ const GUIDE: [(&str, &[Section]); 5] = [
                   and output. The others name their machine and use its cells."),
             Rows(&[
                 ("*Start*", "Goes to the *Assembly* tab with the task above the machine."),
-                ("*Check*", "Runs your program through every case, each from the start, and says \
+                ("*Check*", "Runs the program through every case, each from the start, and says \
                              which come out right and what went wrong. The count stays beside the \
-                             button until you change the program."),
+                             button until the program changes."),
             ]),
-            Text("Pressed on the *Exercises* tab, *Check* runs the program of the tab you come \
-                  from, *Assembly* or *Machine*. Your own run is left as it is."),
+            Text("Pressed on the *Exercises* tab, *Check* runs the program of the previous tab, \
+                  *Assembly* or *Machine*. The active run is left as it is."),
         ]),
-        ("Exercises of your own", &[
+        ("Custom exercises", &[
             Text("Teachers can write their own. *Open Exercises* reads a JSON file with one \
                   exercise or a list of them, for example:"),
             Sample(EXERCISE),
@@ -212,8 +212,9 @@ const GUIDE: [(&str, &[Section]); 5] = [
             Text("While an instruction runs, the row after it is orange: the one where its `pc++` \
                   or jump leaves the program counter. A jump on a condition is only known once it \
                   has run."),
-            Text("No row is orange once the fetch has a word that no cell holds. You put it on \
-                  the data bus by hand, or the cell it came from has changed since."),
+            Text("No row is orange once the fetch has a word that no cell holds. That happens \
+                  when a word was placed on the data bus by hand, or the cell it came from has \
+                  changed since."),
             Title("Breakpoints"),
             Text("Click an address to put a breakpoint on it. *Run* stops before the instruction \
                   there runs. Started on a breakpoint, *Run* carries out that instruction first, \
@@ -227,8 +228,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
         ("Registers and trace", &[
             Text("Hover over a register to read it in decimal, hex and binary."),
             Text("Next shows what the next instruction will do, like `ACC = ACC + mem[0A]`. The \
-                  app works it out from the micro steps, so it also holds for instructions of \
-                  your own."),
+                  app works it out from the micro steps, so it also holds for custom \
+                  instructions."),
             Title("Trace"),
             Text("The trace lists the instructions carried out since *Reset*, and keeps the last \
                   4096. A row has the step, the address, the instruction, the accumulator after \
@@ -265,8 +266,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
                   *Micro Step* (F11) carries out only that one, *Step* finishes the instruction."),
         ]),
         ("By hand", &[
-            Text("In the advanced view every micro step is also a button, so you can play control \
-                  unit yourself."),
+            Text("In the advanced view every micro step is also a button, so the control unit \
+                  can be driven by hand."),
             Rows(&[
                 ("Under the top bar", "The transfers of the address bus, on its arrows."),
                 ("Above the bottom bar", "The transfers of the data bus, on its arrows."),
@@ -282,7 +283,7 @@ const GUIDE: [(&str, &[Section]); 5] = [
             Text("The CPU card also says whether the accumulator is zero, which is what `TST`, \
                   `JZ` and the `=0:` steps look at."),
         ]),
-        ("Your own instructions", &[
+        ("Custom instructions", &[
             Title("Recording"),
             Text("In the Control Unit card type a name and press *Record*. Press the micro step \
                   buttons in the order the instruction should do them, then *Stop recording*. The \
@@ -291,7 +292,7 @@ const GUIDE: [(&str, &[Section]); 5] = [
             Text("Finish with `pc++`, or the program never moves on, and then `mc:=0`, which ends \
                   it for a `.mc` file too."),
             Title("Editing the set"),
-            Text("The *Instruction Set* tab lists the steps of every instruction. There you can \
+            Text("The *Instruction Set* tab lists the steps of every instruction. It lets a user \
                   rename instructions, change their codes and add aliases. Set Operation to \
                   Custom to edit the steps: *+* adds one at the end, clicking a step removes it."),
             Text("The Fetch row above the list edits the fetch the same way. It needs at least \
@@ -312,7 +313,7 @@ const GUIDE: [(&str, &[Section]); 5] = [
             Text("The memory cannot tell instructions with the same name or none apart, and a \
                   program saved as `.asm` writes their words as `DAT` lines."),
         ]),
-        ("Your own format", &[
+        ("Custom format", &[
             Text("The Format on the *Instruction Set* tab sets what the words look like."),
             Rows(&[
                 ("Radix, digits", "How words are written: the radix, and the digits of code and \
@@ -338,17 +339,16 @@ const GUIDE: [(&str, &[Section]); 5] = [
             Sample("von-neumann-machine-simulator run add.asm --machine lmc --input 12,30"),
             Text("`convert` saves a program in the format of the second file's extension:"),
             Sample("von-neumann-machine-simulator convert add.asm add.json --machine lmc"),
-            Text("`check` marks programs, see Exercises of your own. `--help` lists the options."),
+            Text("`check` marks programs, see Custom exercises. `--help` lists the options."),
         ]),
         ("In the browser", &[
-            Text("The app also runs in a browser, at \
-                  `mattfor.com/apps/von-neumann-machine-simulator`. Programs run on your own \
-                  computer there too."),
+            Text("The app also runs in a browser, at `vnm.mattfor.com`. Programs run locally in \
+                  the browser there too."),
             Rows(&[
                 ("*Save*", "Has a menu with the kinds of file, and the file goes to the \
                             downloads."),
-                ("Your programs", "The browser remembers them until its data for the site is \
-                                   erased, so save what you want to keep."),
+                ("Saved programs", "The browser remembers them until its data for the site is \
+                                    erased, so save any program that should be kept."),
                 ("F5, Ctrl+R", "Run and reset the program. To reload the page, use the browser's \
                                 button."),
             ]),

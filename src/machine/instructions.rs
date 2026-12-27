@@ -331,7 +331,7 @@ impl Opcode {
                 "Load the value at the memory address given by the operand into the accumulator; if it is zero, skip the next instruction"
             }
             Opcode::Halt => "Stop the program and halt execution",
-            Opcode::Custom => "Your own list of micro steps",
+            Opcode::Custom => "Custom list of micro steps",
         }
     }
 

@@ -1,12 +1,14 @@
 # Von Neumann Machine Simulator
 
 [![CI](https://github.com/MattFor/von-neumann-machine-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/MattFor/von-neumann-machine-simulator/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/MattFor/von-neumann-machine-simulator)](https://github.com/MattFor/von-neumann-machine-simulator/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A desktop simulator of a simple accumulator machine: memory, registers, a CPU and the data bus between them, with a console for input and output.
 
 ![A Little Man Computer program that divides 17 by 5, stopped on a breakpoint with its trace beside it](docs/images/showcase.png)
 
-**[Run it in your browser](https://mattfor.com/apps/von-neumann-machine-simulator/)**, or install it on Linux, Windows or macOS, where it works offline.
+**[Open in the browser](https://vnm.mattfor.com/)**, or install offline on Linux, Windows or macOS.
 
 It is made for university courses in computer architecture. Students write assembly and watch it run, down to the micro steps. Teachers write exercises and mark a whole class with one command.
 
@@ -16,24 +18,24 @@ It is also a modern alternative to the [Johnny simulator](https://github.com/Lau
 
 - Seven machines: Little Man Computer, MARIE, CARDIAC, SAP-1, Johnny, Bonsai and a hex Standard machine. MARIE's `.mas` files and Johnny's `.ram` programs and `.mc` microcode open as they are.
 - An assembly editor with labels, comments and breakpoints. It lists every mistake with its line and highlights the line that runs.
-- Step by instruction or by micro step, and go back up to 4096 steps. You can also play the control unit yourself, with a button per micro step.
+- Step by instruction or micro step, and undo up to 4096 steps. Micro step buttons in the advanced view drive the control unit by hand.
 - A trace of every instruction, with the accumulator and the cells it wrote. It pastes into a spreadsheet or a lab report.
-- 21 exercises that run your program through test cases and say what went wrong. Teachers can [write their own](docs/exercises.md).
-- Machines of your own: record instructions, edit their micro steps, and set the radix, the word size and the number of cells.
+- 21 exercises that test a program against every case and report what went wrong. Teachers can [write custom sets](docs/exercises.md).
+- Custom machines: record instructions, edit their micro steps, and set the radix, the word size and the number of cells.
 
 ![The advanced view of the Johnny machine part way through a SAVE instruction, with the control unit, the CPU and both buses](docs/images/control-unit.png)
 
-## Requirements
-
-A [Rust](https://rustup.rs) toolchain.
-
 ## Install
 
+On Linux (x86_64):
+
 ```sh
-git clone https://github.com/MattFor/von-neumann-machine-simulator
-cd von-neumann-machine-simulator
-cargo install --path . --locked
+curl -LO https://github.com/MattFor/von-neumann-machine-simulator/releases/latest/download/von-neumann-machine-simulator-linux-x86_64.tar.gz
+tar -xzf von-neumann-machine-simulator-linux-x86_64.tar.gz
+./von-neumann-machine-simulator
 ```
+
+Windows, macOS and Linux ARM archives: [releases](https://github.com/MattFor/von-neumann-machine-simulator/releases/latest).
 
 ## Usage
 
@@ -56,10 +58,13 @@ More: [the window](docs/window.md), [exercises](docs/exercises.md), [machines an
 
 ## Building
 
+Requires a [Rust](https://rustup.rs) toolchain.
+
 ```sh
+cargo install --path . --locked
 cargo run --release
 cargo run --release --features debug-mode   # adds the Debug tab and panel outlines
-cargo test
+cargo test --locked
 ```
 
 ## Contributing

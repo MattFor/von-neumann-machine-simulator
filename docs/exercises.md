@@ -9,10 +9,10 @@ cells.
 **Start** goes to the Assembly tab with the task above the machine. **Check** runs the program
 through every case, each from the start, and says what went wrong: `printed 18 instead of 42`,
 `still running after 100000 instructions` or `waits for another number instead of halting`.
-The count of right cases stays beside the button until you change the program.
-Pressed on the Exercises tab, it runs the program of the tab you come from, Assembly or Machine.
+The count of right cases stays beside the button until the program changes.
+Pressed on the Exercises tab, it runs the program of the previous tab, Assembly or Machine.
 
-## Your own exercises
+## Custom exercises
 
 Write a JSON file with one exercise or a list of them:
 
@@ -38,13 +38,13 @@ Write a JSON file with one exercise or a list of them:
 ]
 ```
 
-| Field       | Meaning                                                   |
-|-------------|-----------------------------------------------------------|
-| `title`     | The name in the list and for `--exercise`                 |
-| `task`      | What to do                                                |
-| `machine`   | A name `--machine` takes. Leave it out for any machine    |
+| Field       | Meaning                                                                     |
+|-------------|-----------------------------------------------------------------------------|
+| `title`     | The name in the list and for `--exercise`                                   |
+| `task`      | What to do                                                                  |
+| `machine`   | A name `--machine` takes. Leave it out for any machine                      |
 | `max_steps` | The most instructions a case may take, 100000 if left out, at most 10000000 |
-| `cases`     | What the program is given and what must come out          |
+| `cases`     | What the program is given and what must come out                            |
 
 A case has any of these fields. A misspelled field is an error, so it cannot pass unnoticed.
 

@@ -143,7 +143,7 @@ impl Debug {
         ));
 
         self.command_history.push((
-            "Use only when you know what you're doing".to_string(),
+            "Debug commands modify machine state directly without undo".to_string(),
             false,
         ));
 

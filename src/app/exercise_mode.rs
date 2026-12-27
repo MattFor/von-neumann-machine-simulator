@@ -3,8 +3,8 @@ use egui::{RichText, ScrollArea, Ui};
 use super::gui_state::{AppState, PRESETS};
 use crate::gui::{assembly_view, entry, theme};
 
-const HINT_CHECK: &str = "Run your program through every case, each from the start, and say which \
-                          come out right. Your own run is left as it is";
+const HINT_CHECK: &str = "Run the program through every case, each from the start, and say which \
+                          come out right. The active run is left as it is";
 
 // What the last check came to, next to the button that ran it.
 fn verdict(ui: &mut Ui, state: &mut AppState) {
@@ -66,7 +66,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
 
         if ui
             .button("Open Exercises")
-            .on_hover_text("Load a file of exercises, such as one from your teacher")
+            .on_hover_text("Load a file of exercises, such as one from a teacher")
             .clicked()
         {
             state.open_exercises();
@@ -159,7 +159,7 @@ fn details(ui: &mut Ui, state: &mut AppState) {
             .add(egui::Button::new("Start").selected(true))
             .on_hover_text(format!(
                 "Go to the Assembly tab of the {machine} machine with the task above it. A \
-                 program of yours stays there, an example makes room"
+                 custom program stays there, an example makes room"
             ))
             .clicked()
         {
@@ -179,7 +179,7 @@ fn details(ui: &mut Ui, state: &mut AppState) {
             }
         })
         .response
-        .on_hover_text("The same, but also erase a program of yours");
+        .on_hover_text("The same, but also erase the program in memory");
 
         if ui.button("Check").on_hover_text(HINT_CHECK).clicked() {
             state.check_exercise();
@@ -206,7 +206,7 @@ fn details(ui: &mut Ui, state: &mut AppState) {
         // So that long cases wrap instead of running out of the window.
         .max_col_width((ui.available_width() - 2.0 * 24.0) / 3.0)
         .show(ui, |ui| {
-            for title in ["Given", "Expected", "Your program"] {
+            for title in ["Given", "Expected", "Program"] {
                 ui.weak(title);
             }
 
@@ -234,8 +234,7 @@ fn details(ui: &mut Ui, state: &mut AppState) {
     ui.add_space(12.0);
 
     ui.weak(
-        "Check runs the program of the tab you come from, Assembly or Machine. The Guide says how \
-         to write exercises of your own and how to mark a folder of programs from the command \
-         line.",
+        "Check runs the program of the previous tab, Assembly or Machine. The Guide says how to \
+         write custom exercises and how to mark a folder of programs from the command line.",
     );
 }

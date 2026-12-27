@@ -172,7 +172,7 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
                     ui.label("Mnemonic")
                         .on_hover_text("The name shown in the memory view");
                     ui.label("Operation").on_hover_text(
-                        "What the instruction does; Custom lets you edit its micro steps",
+                        "What the instruction does; Custom allows editing its micro steps",
                     );
                     ui.label("");
                     ui.label("");

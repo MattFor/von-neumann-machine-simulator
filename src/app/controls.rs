@@ -17,7 +17,7 @@ const RESET: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::R
 // Further in, the smallest window cuts off the View menu, and with it the way back.
 pub const MAX_ZOOM: f32 = 2.0;
 
-pub const HINT_RESTORE: &str = "Your changes to the instruction set are gone for good; save the set \
+pub const HINT_RESTORE: &str = "Changes to the instruction set are gone for good; save the set \
                                 first to keep them. The memory stays";
 
 // A menu of the kinds of file something can be saved as.
@@ -254,7 +254,7 @@ pub fn view_menu(ui: &mut Ui, state: &mut AppState) {
                 (
                     &mut state.show_control_unit,
                     "Control unit",
-                    "The micro steps inside an instruction: watch them, fire them by hand or record your own instruction",
+                    "The micro steps inside an instruction: watch them, fire them by hand or record a custom instruction",
                 ),
                 (
                     &mut state.show_cpu,
@@ -280,7 +280,7 @@ pub fn view_menu(ui: &mut Ui, state: &mut AppState) {
 
             ui.horizontal(|ui| {
                 for (preference, label, hint) in [
-                    (ThemePreference::System, "System", "The theme of your system"),
+                    (ThemePreference::System, "System", "Follow the system theme"),
                     (ThemePreference::Dark, "Dark", "Always the dark theme"),
                     (ThemePreference::Light, "Light", "Always the light theme"),
                 ] {

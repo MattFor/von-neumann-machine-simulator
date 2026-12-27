@@ -30,9 +30,9 @@ The keys work on the Machine and Assembly tabs, the zoom everywhere.
   listed with their lines. **Run**, **Step** and **Check** put a changed text into the
   memory first. **Reload** writes the text anew from the cells. **Save** on this tab
   keeps labels and comments, also of a half-typed program.
-- **Exercises**: tasks to program. **Check** runs your program through every case and says
-  what went wrong. The count of right cases stays beside the button until you change the
-  program. [Exercises](exercises.md) tells teachers how to write their own.
+- **Exercises**: tasks to program. **Check** runs the program through every case and says
+  what went wrong. The count of right cases stays beside the button until the program
+  changes. [Exercises](exercises.md) tells teachers how to write custom sets.
 - **Trace**, in the Registers card: the instructions since Reset, each with the accumulator
   after it and what it wrote or printed. **Copy** puts the table on the clipboard for a
   spreadsheet or a lab report.
@@ -63,11 +63,11 @@ The keys work on the Machine and Assembly tabs, the zoom everywhere.
 - **Control unit** (advanced view): shows the micro steps of the
   current instruction. **Micro Step** does one of them at a time. Every micro step
   the loaded set uses is also a button, so the machine can be driven by hand, and
-  **Record** turns the buttons you press into a new instruction.
-- **Instruction Set**: rename instructions, change their codes or add your own
+  **Record** turns the buttons pressed into a new instruction.
+- **Instruction Set**: rename instructions, change their codes or add custom
   aliases, and save the set as JSON or as Johnny's `.mc` microcode. An instruction
   set to `Custom` has its micro steps edited right there, and so does the fetch. The button
-  of a machine whose set you changed puts its own set back. An
+  of a machine whose set was changed puts its own set back. An
   instruction can have a fixed operand, like LMC's `INP` (901) and `OUT` (902), and a
   mask, like MARIE's `Skipcond`.
 - **Format**, on the Instruction Set tab: the radix, the digits of code and operand,
@@ -83,13 +83,13 @@ exercises dropped on the window opens. So does one named on the command line.
 
 ## In the browser
 
-[mattfor.com/apps/von-neumann-machine-simulator](https://mattfor.com/apps/von-neumann-machine-simulator/)
-runs the same app without an installation. Programs run on your computer and are not sent
+[vnm.mattfor.com](https://vnm.mattfor.com/)
+runs the same app without an installation. Programs run locally in the browser and are not sent
 anywhere. These things differ:
 
 - **Save** and **Save Set** open a menu with the kinds of file, and the file goes to the
   browser's downloads. `Ctrl+S` takes `.asm` on the Assembly tab and `.json` elsewhere.
 - Programs and settings are remembered by that browser. Clearing its site data erases them, so
-  save what you want to keep.
+  save any program that should be kept.
 - `F5` and `Ctrl+R` run and reset the program. To reload the page, use the browser's button.
 - There is no command line, so marking a class with `check` needs the installed app.
