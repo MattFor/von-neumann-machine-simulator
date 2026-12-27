@@ -57,49 +57,182 @@ if (typeof document === "undefined") {
     console.log("ok");
 } else {
     const $ = (id) => document.getElementById(id);
-    const rows = [...$("memory").tBodies[0].rows];
-    const inputs = [$("a"), $("b")];
-    // What lights up: the parts a word leaves and enters, and the wires between them.
-    const LIT = {
-        "pc->ab": "pc pc-ab address ab-ram", "ins->ab": "ins ins-ab address ab-ram",
-        "ram->db": "ram-db data", "db->ins": "data db-ins ins", "ins->mc": "ins",
-        "db->acc": "data db-acc acc", "plus": "data db-acc acc", "acc->db": "acc acc-db data",
-        "db->ram": "data db-ram", "acc->out": "acc acc-out out", "pc++": "pc", "stop": "",
-    };
-    let m, timer = 0;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const EASE = "cubic-bezier(.5, 0, .15, 1)";
 
-    const number = (input) => Math.min(499, Math.max(0, Math.trunc(Number(input.value)) || 0));
-    const show = (said) => {
-        const lit = (LIT[m.last] || "").split(" ");
-        for (const part of $("machine").querySelectorAll("[data-part]")) part.classList.toggle("lit", lit.includes(part.dataset.part));
-        rows.forEach((row, i) => {
-            row.classList.toggle("now", i === m.at && !m.halted);
-            row.classList.toggle("lit", i === m.ab && /ram|->ab/.test(m.last));
+    // The page has a dark theme of its own, so Dark Reader need not repaint it.
+    if (matchMedia("(prefers-color-scheme: dark)").matches) {
+        document.head.append(Object.assign(document.createElement("meta"), { name: "darkreader-lock" }));
+    }
+
+    // Marks a part the first time it comes into view.
+    const seen = new IntersectionObserver((entries) => {
+        entries.filter((entry) => entry.isIntersecting).forEach(({ target }, i) => {
+            target.style.setProperty("--wait", `${i * 70}ms`);
+            target.classList.add("in");
+            seen.unobserve(target);
         });
-        $("sum").textContent = three(m.mem[7]);
-        $("pc").textContent = two(m.pc);
-        $("ins").textContent = three(m.ins);
-        $("acc").textContent = three(m.acc);
-        $("out").textContent = m.out || "\u00a0";
-        $("ab").textContent = two(m.ab);
-        $("db").textContent = three(m.db);
-        $("said").textContent = said;
-        $("step").disabled = $("run").disabled = m.halted;
-        $("run").textContent = timer ? "Pause" : "Run";
-    };
-    const stop = () => { clearInterval(timer); timer = 0; };
-    const reset = () => {
-        stop();
-        m = start(...inputs.map(number));
-        show("Each press of Step moves one number. The two numbers in cells 05 and 06 can be changed.");
-    };
-    const one = () => { const said = step(m); if (m.halted) stop(); show(said); };
+    }, { rootMargin: "0px 0px -25% 0px" });
+    document.documentElement.classList.add("js");
+    for (const part of document.querySelectorAll(".list tbody tr, .merge")) seen.observe(part);
 
-    $("step").onclick = () => { stop(); one(); };
-    $("run").onclick = () => { if (timer) { stop(); show($("said").textContent); } else { timer = setInterval(one, 700); one(); } };
-    $("reset").onclick = reset;
-    for (const input of inputs) input.onchange = () => { input.value = three(number(input)); reset(); };
     // The full-size picture in the theme that shows.
     for (const link of document.querySelectorAll(".larger")) link.onclick = () => { link.href = link.querySelector("img").currentSrc; };
-    reset();
+
+    picture();
+    machine();
+
+    // A letter zooms the picture to its part; the same letter or the picture itself zooms back.
+    function picture() {
+        const keys = [...$("key").children];
+        const zoom = (key) => {
+            const on = Boolean(key) && key.getAttribute("aria-pressed") !== "true";
+            for (const other of keys) other.setAttribute("aria-pressed", String(on && other === key));
+            const by = on ? (innerWidth < 700 ? 2.6 : 1.8) : 1;
+            const [x, y] = on ? key.dataset.at.split(" ") : [0, 0];
+            const shift = (at) => Math.min(0, Math.max(100 - 100 * by, 50 - by * at));
+            $("picture").firstElementChild.style.transform = `translate(${shift(x)}%, ${shift(y)}%) scale(${by})`;
+        };
+        for (const key of keys) key.onclick = () => zoom(key);
+        $("picture").onclick = ({ target }) => zoom(keys[[...$("picture").querySelectorAll("b")].indexOf(target)]);
+    }
+
+    function machine() {
+        const rows = [...$("memory").tBodies[0].rows];
+        const inputs = [$("a"), $("b")];
+        const wires = Object.fromEntries([...document.querySelectorAll(".wire")].map((wire) => [wire.dataset.part, wire]));
+        const shown = { pc: $("pc"), ins: $("ins"), acc: $("acc"), out: $("out"), sum: $("sum") };
+        const LIT = {
+            "pc->ab": "pc pc-ab ab-ram", "ins->ab": "ins ins-ab ab-ram", "ram->db": "ram-db", "db->ins": "db-ins ins", "ins->mc": "ins",
+            "db->acc": "db-acc acc", "plus": "db-acc acc", "acc->db": "acc acc-db", "db->ram": "db-ram", "acc->out": "acc acc-out out", "pc++": "pc",
+        };
+        let m, moving = null, arrive = null, timer = 0, running = false, touched = false;
+
+        const middle = (element) => {
+            const box = element.getBoundingClientRect(), base = $("machine").getBoundingClientRect();
+            return { x: box.left + box.width / 2 - base.left, y: box.top + box.height / 2 - base.top };
+        };
+        const cell = () => middle(rows[m.ab].cells[1]);
+        const along = (bus, wire) => ({ x: middle(wires[wire]).x, y: middle($(bus)).y });
+        const down = (from, wire) => ({ x: middle(wires[wire]).x, y: from.y });
+
+        // The way of the word that moves, corner by corner. It rests on the bus until it is taken off.
+        function way() {
+            switch (m.last) {
+                case "pc->ab": case "ins->ab": {
+                    const from = middle(m.last === "pc->ab" ? shown.pc : shown.ins), wire = m.last === "pc->ab" ? "pc-ab" : "ins-ab";
+                    return ["onaddress", two(m.ab), from, down(from, wire), along("address", wire), along("address", "ab-ram")];
+                }
+                case "ram->db": return ["ondata", three(m.db), cell(), down(cell(), "ram-db"), along("data", "ram-db"), along("data", m.todo[0] === "db->ins" ? "db-ins" : "db-acc")];
+                case "acc->db": return ["ondata", three(m.db), middle(shown.acc), down(middle(shown.acc), "acc-db"), along("data", "acc-db"), along("data", "db-ram")];
+                case "db->ins": return ["ondata", three(m.db), along("data", "db-ins"), middle(shown.ins)];
+                case "db->acc": case "plus": return ["ondata", three(m.db), along("data", "db-acc"), down(middle(shown.acc), "db-acc"), middle(shown.acc)];
+                case "db->ram": return ["ondata", three(m.db), along("data", "db-ram"), down(cell(), "db-ram"), cell()];
+                case "acc->out": return ["ondata", three(m.acc), middle(shown.acc), { x: middle(shown.out).x, y: middle(shown.acc).y }];
+            }
+            return null;
+        }
+
+        // One path with round corners, so that the word does not stop at them.
+        function path([first, ...points]) {
+            const toward = (a, b) => {
+                const far = Math.hypot(b.x - a.x, b.y - a.y) || 1, by = Math.min(18, far / 2) / far;
+                return `${a.x + (b.x - a.x) * by} ${a.y + (b.y - a.y) * by}`;
+            };
+            return `M ${first.x} ${first.y}` + points.map((at, i) => {
+                const before = points[i - 1] || first, after = points[i + 1];
+                return after ? ` L ${toward(at, before)} Q ${at.x} ${at.y} ${toward(at, after)}` : ` L ${at.x} ${at.y}`;
+            }).join("");
+        }
+
+        function move() {
+            const route = way();
+            if (!route) return null;
+            const [id, text, ...points] = route, word = $(id), taken = /->(ins|acc|ram|out)|plus/.test(m.last);
+            const far = points.slice(1).reduce((sum, at, i) => sum + Math.hypot(at.x - points[i].x, at.y - points[i].y), 0);
+            word.textContent = text;
+            word.style.offsetPath = `path("${path(points)}")`;
+            const put = !taken && id === "ondata" || id === "onaddress";
+            return word.animate([
+                { offsetDistance: "0%", opacity: put ? 0 : 1, transform: put ? "scale(.6)" : "none" },
+                { opacity: 1, transform: "none", offset: .15 },
+                { opacity: 1, transform: "none", offset: .85 },
+                { offsetDistance: "100%", opacity: taken ? 0 : 1, transform: taken ? "scale(.6)" : "none" },
+            ], { duration: still ? 0 : 420 + far * .65, easing: EASE, fill: "forwards" });
+        }
+
+        function numbers() {
+            const now = { pc: two(m.pc), ins: three(m.ins), acc: three(m.acc), out: m.out || "\u00a0", sum: three(m.mem[7]) };
+            for (const [id, text] of Object.entries(now)) {
+                if (shown[id].textContent === text) continue;
+                shown[id].textContent = text;
+                if (!still) shown[id].animate([{ transform: "translateY(.4em)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 320, easing: EASE });
+            }
+        }
+
+        function show(said) {
+            const lit = (LIT[m.last] || "").split(" ");
+            for (const part of $("machine").querySelectorAll("[data-part]")) part.classList.toggle("lit", lit.includes(part.dataset.part));
+            rows.forEach((row, i) => row.classList.toggle("lit", i === m.ab && /ram|->ab/.test(m.last)));
+            const row = rows[m.at].getBoundingClientRect(), top = row.top - $("now").parentElement.getBoundingClientRect().top;
+            Object.assign($("now").style, { height: `${row.height}px`, transform: `translateY(${top}px)`, opacity: m.halted ? 0 : 1 });
+            $("said").setAttribute("aria-live", running ? "off" : "polite");
+            $("said").textContent = said;
+            $("step").disabled = $("run").disabled = m.halted;
+            $("run").textContent = running ? "Pause" : "Run";
+        }
+
+        // Ends the move under way, so that a quick press of Step never waits.
+        function settle() {
+            if (!arrive) return;
+            const end = arrive;
+            arrive = null;
+            if (moving) { moving.onfinish = null; moving.finish(); moving = null; }
+            end();
+        }
+        function one() {
+            clearTimeout(timer);
+            settle();
+            if (m.halted) return;
+            const said = step(m);
+            if (m.halted) running = false;
+            show(said);
+            moving = move();
+            const quiet = moving ? 260 : 750;
+            arrive = () => { numbers(); if (running) timer = setTimeout(one, quiet); };
+            if (moving) moving.onfinish = settle; else settle();
+        }
+        function run(on) {
+            running = on;
+            clearTimeout(timer);
+            if (on && !arrive) one(); else show($("said").textContent);
+        }
+        function reset() {
+            running = false;
+            clearTimeout(timer);
+            settle();
+            for (const id of ["onaddress", "ondata"]) for (const old of $(id).getAnimations()) old.cancel();
+            m = start(...inputs.map(number));
+            show("Change the numbers in cells 05 and 06 to add something else.");
+            numbers();
+        }
+        const number = (input) => Math.min(499, Math.max(0, Math.trunc(Number(input.value)) || 0));
+
+        $("step").onclick = () => { touched = true; running = false; one(); };
+        $("run").onclick = () => { touched = true; run(!running); };
+        $("reset").onclick = () => { touched = true; reset(); };
+        for (const input of inputs) {
+            input.onfocus = () => { touched = true; run(false); };
+            input.onchange = () => { input.value = three(number(input)); reset(); };
+        }
+        // The places on the page have moved, so a word at rest would hang beside its bus.
+        addEventListener("resize", () => { settle(); for (const id of ["onaddress", "ondata"]) for (const old of $(id).getAnimations()) old.cancel(); show($("said").textContent); });
+        reset();
+
+        // Runs once by itself while it is in view, until somebody takes over.
+        if (!still) new IntersectionObserver(([entry]) => {
+            if (touched || m.halted) return;
+            if (!entry.isIntersecting) run(false); else { clearTimeout(timer); timer = setTimeout(() => { if (!touched) run(true); }, 1200); }
+        }, { threshold: .6 }).observe($("machine"));
+    }
 }
