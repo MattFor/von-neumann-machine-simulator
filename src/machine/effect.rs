@@ -1,5 +1,8 @@
 use super::{Definition, InstructionSet, MicroOp};
 
+// About half a line of the guide. A longer sum is told in several parts.
+const LONGEST: usize = 60;
+
 // What an instruction does, worked out from its micro steps, so it also holds for recorded and
 // edited ones: "ACC = ACC + mem[0A]". The operand is None for any, written n.
 struct Effect<'a> {
@@ -103,7 +106,14 @@ impl Effect<'_> {
             MicroOp::InsToDb => self.bus = self.text(),
             MicroOp::PcToDb => self.bus = self.pc(),
             MicroOp::ReturnToDb => self.bus = format!("a jump to {}", self.pc()),
-            MicroOp::AccToDb => self.bus = self.acc.clone(),
+            MicroOp::AccToDb => {
+                // Added to itself over and over, the text would double each time.
+                if self.acc.len() > LONGEST {
+                    self.settle();
+                }
+
+                self.bus = self.acc.clone();
+            }
             MicroOp::InputToDb => self.bus = "input".to_string(),
             MicroOp::DbToRam => {
                 let cell = format!("mem[{}]", self.address);
@@ -333,5 +343,21 @@ mod tests {
         assert_eq!(effect(&set, &jumped, None), "PC = ACC; ACC = ACC + 1");
         assert_eq!(effect(&set, &swapped, None), "PC = ACC; ACC = old PC");
         assert_eq!(effect(&set, &[], None), "does nothing");
+    }
+
+    // 22 doublings were a text of four million terms, and the guide took gigabytes to show it.
+    #[test]
+    fn a_sum_that_keeps_doubling_stays_short_and_right() {
+        let steps = [MicroOp::AccToDb, MicroOp::Plus].repeat(22);
+        let text = effect(&InstructionSet::default(), &steps, None);
+
+        // Each part is a sum of as many old values as it names after its =.
+        let times: usize = text
+            .split("; ")
+            .map(|part| part.strip_prefix("ACC = ").unwrap().split(" + ").count())
+            .product();
+
+        assert_eq!(times, 1 << 22, "{text}");
+        assert!(text.len() < 1000, "{} letters", text.len());
     }
 }
