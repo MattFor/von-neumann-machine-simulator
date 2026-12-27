@@ -25,7 +25,8 @@ cp web/start.js "$out/build/"
 
 build=$(cat "$out"/build/* | sha256sum | cut -c1-12)
 mv "$out/build" "$out/$build"
-sed "s/BUILD/$build/" web/index.html > "$out/index.html"
+size=$(wc -c < "$out/$build/simulator_bg.wasm")
+sed "s/BUILD/$build/; s/SIZE/$size/" web/index.html > "$out/index.html"
 
 # Next to the originals, for a server that sends them as they are.
 if command -v brotli > /dev/null; then
