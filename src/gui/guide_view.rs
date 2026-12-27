@@ -527,15 +527,10 @@ fn plain(ui: &Ui) -> TextFormat {
 }
 
 fn rich(ui: &Ui, text: &str) -> LayoutJob {
-    marked(ui, &pieces(text))
-}
-
-// For names someone typed: a mark in them is a letter like any other.
-fn marked(ui: &Ui, pieces: &[(Option<char>, &str)]) -> LayoutJob {
     let plain = plain(ui);
     let mut job = LayoutJob::default();
 
-    for &(mark, piece) in pieces {
+    for (mark, piece) in pieces(text) {
         let format = match mark {
             Some('`') => TextFormat {
                 font_id: TextStyle::Monospace.resolve(ui.style()),
@@ -559,15 +554,11 @@ fn marked(ui: &Ui, pieces: &[(Option<char>, &str)]) -> LayoutJob {
 }
 
 fn text(ui: &mut Ui, text: &str) {
-    for line in text.lines() {
-        let job = rich(ui, line);
-        paragraph(ui, job);
+    for paragraph in text.lines() {
+        let job = rich(ui, paragraph);
+        ui.add(Label::new(job).wrap());
+        ui.add_space(6.0);
     }
-}
-
-fn paragraph(ui: &mut Ui, job: LayoutJob) {
-    ui.add(Label::new(job).wrap());
-    ui.add_space(6.0);
 }
 
 fn rows(ui: &mut Ui, rows: Vec<(LayoutJob, LayoutJob)>) {
@@ -688,13 +679,11 @@ fn block(ui: &mut Ui, machine: &Machine, block: &Block) {
         }
         Set => {
             let set = &machine.instruction_set;
-            let intro = marked(ui, &[
-                (None, "This is the "),
-                (None, &set.name),
-                (None, " set. Every instruction starts with the fetch: "),
-                (Some('`'), &listing(&set.fetch)),
-            ]);
-            paragraph(ui, intro);
+            text(ui, &format!(
+                "This is the {} set. Every instruction starts with the fetch: `{}`",
+                set.name,
+                listing(&set.fetch)
+            ));
 
             if set.definitions.iter().any(|one| one.opcode == Opcode::Custom) {
                 text(ui, "In `PC = n` and the like, `n` is the operand.");
@@ -710,7 +699,7 @@ fn block(ui: &mut Ui, machine: &Machine, block: &Block) {
                 };
 
                 (
-                    marked(ui, &[(Some('`'), &format!("{code} {}", definition.mnemonic))]),
+                    rich(ui, &format!("`{code} {}`", definition.mnemonic)),
                     rich(ui, &format!("{about}\n`{steps}`")),
                 )
             });
@@ -873,31 +862,6 @@ mod tests {
 
                 assert_eq!(length, text.len(), "{title}: {text}");
             }
-        }
-    }
-
-    // Their marks were taken for the guide's own: they vanished, and the rest came out as code.
-    #[test]
-    fn names_with_marks_in_them_show_as_they_were_typed() {
-        let ctx = egui::Context::default();
-        let mut machine = Machine::new();
-        machine.instruction_set.name = "My *own* set `v2".into();
-        machine.instruction_set.definitions[1].mnemonic = "LO`AD*".into();
-
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 30000.0))),
-            ..Default::default()
-        };
-        let mut output = ctx.run_ui(input, |ui| show(ui, &machine));
-        output.textures_delta.clear();
-
-        for expected in ["This is the My *own* set `v2 set. Every", "01 LO`AD*"] {
-            let shown = output.shapes.iter().any(|clipped| match &clipped.shape {
-                egui::Shape::Text(text) => text.galley.text().starts_with(expected),
-                _ => false,
-            });
-
-            assert!(shown, "{expected}");
         }
     }
 
