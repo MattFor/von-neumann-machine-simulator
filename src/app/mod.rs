@@ -63,7 +63,7 @@ impl VnmApp {
             .storage
             .and_then(|storage| eframe::get_value::<f32>(storage, ZOOM_KEY))
         {
-            cc.egui_ctx.set_zoom_factor(zoom.clamp(0.5, 4.0));
+            cc.egui_ctx.set_zoom_factor(zoom.clamp(0.5, controls::MAX_ZOOM));
         }
 
         if let Some((speed, memory, registers, cpu, console, control_unit, advanced, johnny)) = cc
@@ -208,6 +208,8 @@ impl VnmApp {
 
     // A frame at `now`: tests pass their own clock, so a busy computer does not change what runs.
     fn draw_at(&mut self, ui: &mut egui::Ui, now: Instant) {
+        controls::limit_zoom(ui.ctx());
+
         // A window has a smallest size, a page does not.
         if cfg!(target_arch = "wasm32") {
             self.fit(ui.ctx());
@@ -556,6 +558,93 @@ mod tests {
                 });
             }
         });
+    }
+
+    // By key and in the View menu alike, without a frame past the limit. In the smallest window too
+    // the menu stays in reach there, for the way back.
+    #[test]
+    fn the_zoom_stops_at_its_limit() {
+        for by_key in [true, false] {
+            let mut app = VnmApp {
+                state: AppState::new(),
+                zoom: 1.0,
+                fitted: 0.0,
+            };
+            let ctx = egui::Context::default();
+            crate::gui::theme::apply(&ctx);
+            ctx.set_zoom_factor(controls::MAX_ZOOM - 0.2);
+            let mut shapes = Vec::new();
+
+            let mut press = |label: &str, key: Option<egui::Key>| {
+                let at = shapes.iter().find_map(|clipped: &egui::epaint::ClippedShape| {
+                    match &clipped.shape {
+                        egui::Shape::Text(text) if text.galley.text() == label => {
+                            Some(text.visual_bounding_rect().center())
+                        }
+                        _ => None,
+                    }
+                });
+                let pos = at.unwrap_or_default();
+                let size = MIN_SIZE / ctx.zoom_factor();
+                assert!(pos.x < size.x && pos.y < size.y, "{label} at {pos}");
+
+                let event = |pressed| match key {
+                    Some(key) => egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::COMMAND,
+                    },
+                    None => egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                };
+
+                let moved = egui::Event::PointerMoved(pos);
+
+                // The last ones let a menu open and settle at the new zoom.
+                for event in [
+                    moved.clone(),
+                    event(true),
+                    event(false),
+                    moved.clone(),
+                    moved.clone(),
+                    moved,
+                ] {
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            MIN_SIZE / ctx.zoom_factor(),
+                        )),
+                        events: vec![event],
+                        ..Default::default()
+                    };
+                    let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+                    output.textures_delta.clear();
+                    shapes = output.shapes;
+
+                    assert!(ctx.zoom_factor() <= controls::MAX_ZOOM, "{}", ctx.zoom_factor());
+                }
+
+                ctx.zoom_factor()
+            };
+
+            // The first one draws the window for the second to find the button.
+            press("View", None);
+            press("View", None);
+
+            for key in [egui::Key::Plus, egui::Key::Equals].repeat(2) {
+                press("Zoom In", by_key.then_some(key));
+            }
+
+            assert_eq!(press("Zoom In", None), controls::MAX_ZOOM, "by key: {by_key}");
+            press("Zoom Out", by_key.then_some(egui::Key::Minus));
+            assert_eq!(press("View", None), controls::MAX_ZOOM - 0.1, "by key: {by_key}");
+        }
     }
 
     // Zoomed in, Advanced lay over the Guide tab.

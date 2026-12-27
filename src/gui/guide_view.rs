@@ -51,7 +51,7 @@ const GUIDE: [(&str, &[Section]); 5] = [
                 ("A look inside", "*Advanced*, at the top right, adds the control unit and the \
                                    buttons to drive the machine by hand."),
                 ("Cards, zoom, theme", "*View* switches the cards of the advanced view on and off \
-                                        and sets the zoom and the theme."),
+                                        and sets the zoom, up to 200%, and the theme."),
             ]),
             Text("The app starts in a simple view: the memory, the registers and the bus between \
                   them. Hover over any button, column or register to see what it does."),

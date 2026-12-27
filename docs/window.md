@@ -21,7 +21,7 @@ on and off and sets the zoom and the theme.
 | `Ctrl+R`     | Reset the CPU, the memory stays as it is      |
 | `Ctrl+O`     | Open a program                                |
 | `Ctrl+S`     | Save the program                              |
-| `Ctrl++`     | Zoom in, `Ctrl+-` out, `Ctrl+0` back          |
+| `Ctrl++`     | Zoom in to 200%, `Ctrl+-` out, `Ctrl+0` back  |
 
 The keys work on the Machine and Assembly tabs, the zoom everywhere.
 

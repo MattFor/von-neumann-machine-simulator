@@ -1,5 +1,6 @@
 use egui::containers::menu::{MenuButton, MenuConfig};
-use egui::{Button, Key, KeyboardShortcut, Modifiers, PopupCloseBehavior, ThemePreference, Ui, vec2};
+use egui::gui_zoom::{kb_shortcuts, zoom_in, zoom_out};
+use egui::{Button, Context, Key, KeyboardShortcut, Modifiers, PopupCloseBehavior, ThemePreference, Ui, vec2};
 
 use super::gui_state::{AppState, MAX_SPEED, MIN_SPEED, PRESETS, PROGRAM_FILES};
 use crate::gui::action;
@@ -12,6 +13,9 @@ const STEP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F10);
 const BACK: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F9);
 const RESTART: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F6);
 const RESET: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::R);
+
+// Further in, the smallest window cuts off the View menu, and with it the way back.
+pub const MAX_ZOOM: f32 = 2.0;
 
 pub const HINT_RESTORE: &str = "Your changes to the instruction set are gone for good; save the set \
                                 first to keep them. The memory stays";
@@ -196,6 +200,40 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     });
 }
 
+// egui zooms by these keys at the end of a frame and goes on to 500%, so at MAX_ZOOM they are taken
+// away from it.
+pub fn limit_zoom(ctx: &Context) {
+    if ctx.zoom_factor() >= MAX_ZOOM {
+        ctx.input_mut(|input| {
+            input.consume_shortcut(&kb_shortcuts::ZOOM_IN);
+            input.consume_shortcut(&kb_shortcuts::ZOOM_IN_SECONDARY);
+        });
+    }
+}
+
+// The buttons of egui's zoom_menu_buttons, which know no other limit than its own.
+fn zoom_buttons(ui: &mut Ui) {
+    let zoom = ui.ctx().zoom_factor();
+    let reset: fn(&Context) = |ctx| ctx.set_zoom_factor(1.0);
+
+    for (label, shortcut, enabled, change) in [
+        ("Zoom In", kb_shortcuts::ZOOM_IN, zoom < MAX_ZOOM, zoom_in as fn(&Context)),
+        ("Zoom Out", kb_shortcuts::ZOOM_OUT, zoom > 0.2, zoom_out),
+        ("Reset Zoom", kb_shortcuts::ZOOM_RESET, zoom != 1.0, reset),
+    ] {
+        let mut button = Button::new(label);
+
+        // In a browser the keys zoom the page.
+        if ui.ctx().options(|options| options.zoom_with_keyboard) {
+            button = button.shortcut_text(ui.ctx().format_shortcut(&shortcut));
+        }
+
+        if ui.add_enabled(enabled, button).clicked() {
+            change(ui.ctx());
+        }
+    }
+}
+
 // Which cards the advanced view shows, the zoom and the theme.
 pub fn view_menu(ui: &mut Ui, state: &mut AppState) {
     // Open until a click outside, as several cards are often switched in a row.
@@ -235,7 +273,7 @@ pub fn view_menu(ui: &mut Ui, state: &mut AppState) {
             }
 
             ui.separator();
-            egui::gui_zoom::zoom_menu_buttons(ui);
+            zoom_buttons(ui);
             ui.separator();
 
             let mut theme = ui.ctx().options(|options| options.theme_preference);
