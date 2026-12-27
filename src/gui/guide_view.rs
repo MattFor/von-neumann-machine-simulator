@@ -80,7 +80,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
         ("Colours", &[Colours]),
         ("Console", &[
             Text("`OUT` prints the accumulator. When a program stops on `IN`, type one or more \
-                  numbers and press Enter. A running program then carries on by itself."),
+                  numbers and press Enter. A running program then carries on by itself. \
+                  Numbers sent before a run or after a halt are for the next *Run*."),
             Text("`0x` and `0b` values are words in the machine's encoding, so `0xFFFF` is -1 on \
                   MARIE. A number `IN` would have to cut to fit, like 5000 on LMC, is not sent: \
                   the console says which numbers the machine keeps."),
@@ -98,7 +99,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
                 ("*Reload*", "Writes the text anew from the cells, without your labels and \
                               comments."),
                 ("*Save* Ctrl+S", "On this tab it writes the text as it is, also half typed, to \
-                                   an `.asm` file."),
+                                   an `.asm` file. The other kinds of file get its words, \
+                                   assembled or not yet."),
             ]),
             Text("Each line shows its number and the address of its cell. Click there to put a \
                   breakpoint on it, or hover to see what the line does. Mistakes are listed under \

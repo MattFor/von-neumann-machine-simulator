@@ -1,7 +1,8 @@
 use std::path::Path;
 
 // Far above any program or set the app writes; a wrong pick must not fill the memory.
-const FILE_LIMIT: u64 = 16 * 1024 * 1024;
+pub const FILE_LIMIT: u64 = 16 * 1024 * 1024;
+pub const TOO_LARGE: &str = "the file is larger than 16 MB";
 
 #[cfg(not(target_arch = "wasm32"))]
 fn read(path: &Path) -> anyhow::Result<Vec<u8>> {
@@ -29,10 +30,7 @@ use crate::web::read;
 pub fn read_text(path: &Path) -> anyhow::Result<String> {
     let bytes = read(path)?;
 
-    anyhow::ensure!(
-        bytes.len() as u64 <= FILE_LIMIT,
-        "the file is larger than 16 MB"
-    );
+    anyhow::ensure!(bytes.len() as u64 <= FILE_LIMIT, TOO_LARGE);
 
     // Notepad may put a byte order mark in front.
     Ok(String::from_utf8(bytes)?

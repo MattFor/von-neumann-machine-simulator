@@ -15,16 +15,18 @@ CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RE
     CARGO_PROFILE_RELEASE_PANIC=abort CARGO_PROFILE_RELEASE_STRIP=true \
     cargo build --release --locked --target wasm32-unknown-unknown
 
+built=${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release
 out=target/web
 rm -rf "$out"
 mkdir -p "$out/build"
 wasm-bindgen --target web --no-typescript --out-name simulator --out-dir "$out/build" \
-    target/wasm32-unknown-unknown/release/von-neumann-machine-simulator.wasm
+    "$built/von-neumann-machine-simulator.wasm"
 cp web/start.js "$out/build/"
 
 build=$(cat "$out"/build/* | sha256sum | cut -c1-12)
 mv "$out/build" "$out/$build"
-sed "s/BUILD/$build/" web/index.html > "$out/index.html"
+size=$(wc -c < "$out/$build/simulator_bg.wasm")
+sed "s/BUILD/$build/; s/SIZE/$size/" web/index.html > "$out/index.html"
 
 # Next to the originals, for a server that sends them as they are.
 if command -v brotli > /dev/null; then

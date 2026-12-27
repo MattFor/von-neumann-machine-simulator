@@ -14,6 +14,8 @@ mod utilities;
 mod web;
 
 #[cfg(not(target_arch = "wasm32"))]
+use std::ffi::OsString;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 
 // A double click on Windows opens a console for the program alone. The window has no use for
@@ -70,13 +72,21 @@ fn main() {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Not args(), which panics on a file name that is no Unicode.
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
 
     // A file alone, as from a double click or dropped on the program, opens in the window.
     let file = match &args[..] {
         [file] if Path::new(file).is_file() => Some(PathBuf::from(file)),
         [] => None,
-        _ => std::process::exit(cli::main(&args)),
+        _ => {
+            let args: Vec<String> = args
+                .iter()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+
+            std::process::exit(cli::main(&args))
+        }
     };
 
     #[cfg(windows)]

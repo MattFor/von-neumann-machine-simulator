@@ -44,8 +44,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             ui,
             true,
             Button::new("Open"),
-            "Open a program file, a Johnny .ram file, an .asm text file in the loaded instruction set, \
-             or a MARIE .mas file",
+            "Open a program file, a Johnny .ram file, an .asm text file or a MARIE .mas file",
             OPEN,
         ) {
             state.open_program();
@@ -57,19 +56,19 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
                 state.save_program();
             }
 
-            if let Some(kind) = kind_menu(
-                ui,
-                "Save",
-                "Download the program as a file. Ctrl+S takes the usual kind of the tab",
-                &PROGRAM_FILES,
-            ) {
+            let hint = format!(
+                "Download the program as a file. {} takes the usual kind of the tab",
+                ui.ctx().format_shortcut(&SAVE)
+            );
+
+            if let Some(kind) = kind_menu(ui, "Save", &hint, &PROGRAM_FILES) {
                 state.save_program_as(kind);
             }
         } else if action(
             ui,
             true,
             Button::new("Save"),
-            "Save the memory and the instruction set to a file; name it .ram for a Johnny file, .asm \
+            "Save the program and the instruction set to a file; name it .ram for a Johnny file, .asm \
              for text or .mas for MARIE",
             SAVE,
         ) {

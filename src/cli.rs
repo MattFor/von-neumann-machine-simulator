@@ -22,8 +22,8 @@ each: ok, or FAIL and what went wrong. docs/exercises.md describes the file of e
 
 Options:
   --machine <name>  standard, johnny, bonsai, lmc, marie, cardiac or sap1. Default: the set in
-                    the file, Johnny for .ram. An .asm file needs it; a .ram file
-                    runs on johnny or bonsai, a .mas file always on MARIE
+                    the file, Johnny for .ram, for check the exercise's. An .asm file needs it;
+                    a .ram file runs on johnny or bonsai, a .mas file always on MARIE
   --input <values>  numbers for IN to read, separated by commas: --input 1,2,-3. 0x and 0b
                     are words in the machine's encoding, so 0xFFFF is -1 on MARIE. An empty
                     value is no input; an empty item between commas is an error
@@ -91,6 +91,10 @@ fn parse(args: &[String]) -> anyhow::Result<Options> {
         Some("run") => (Command::Run, 1..=1, "run <file>"),
         Some("convert") => (Command::Convert, 2..=2, "convert <in> <out>"),
         Some("check") => (Command::Check, 2..=usize::MAX, "check <exercises> <file>..."),
+        Some(file) if Path::new(file).is_file() => anyhow::bail!(
+            "the window opens {file} only by itself; to do more with it, start with run, convert \
+             or check"
+        ),
         Some(file) if !file.starts_with('-') && Path::new(file).extension().is_some() => {
             anyhow::bail!("there is no file {file}")
         }
@@ -259,7 +263,7 @@ fn check(options: Options) -> anyhow::Result<i32> {
             Err(error) => {
                 wrong += 1;
 
-                format!("FAIL  {}", format!("{error:#}").replace('\n', "; "))
+                format!("FAIL  {error:#}")
             }
 
             Ok((results, format)) => {
@@ -284,7 +288,7 @@ fn check(options: Options) -> anyhow::Result<i32> {
             }
         };
 
-        print(io::stdout(), line);
+        print(io::stdout(), line.replace('\n', "; "));
     }
 
     print(
@@ -361,10 +365,26 @@ fn print_output(machine: &mut Machine) {
     }
 }
 
+// Lines quote names and text from files others wrote. An escape code in one would reach the
+// terminal, where it could draw `ok` over a FAIL, so control characters are spelled out.
+fn spelled_out(line: impl Display) -> String {
+    let mut text = String::new();
+
+    for c in line.to_string().chars() {
+        if c.is_control() && !matches!(c, '\n' | '\t') {
+            text.extend(c.escape_default());
+        } else {
+            text.push(c);
+        }
+    }
+
+    text
+}
+
 // A reader that went away, as `| head` does, ends the run with the 128 + SIGPIPE of other tools.
 // Any other failure, like a full disk, is said on stderr if that still works.
 fn print(mut out: impl Write, line: impl Display) {
-    if let Err(error) = writeln!(out, "{line}") {
+    if let Err(error) = writeln!(out, "{}", spelled_out(line)) {
         if error.kind() == ErrorKind::BrokenPipe {
             std::process::exit(141);
         }

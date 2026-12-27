@@ -4,19 +4,62 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark light">
+    <meta name="darkreader-lock">
     <title>Von Neumann Machine Simulator</title>
     <meta name="description" content="Write assembly for the Little Man Computer, MARIE, Johnny, CARDIAC and SAP-1 and watch it run, step by step.">
     <style>
+        :root { --ground: #23262e; --title: #ffcd1f; --ink: #e3e5ea; --sheet: #14161a; --data: #3461bd; --lit: #ffb454; --lit-ink: #14161a; }
         html, body { margin: 0; height: 100%; overflow: hidden; background: #15161a; color: #d5d7dc; font: 16px/1.5 system-ui, sans-serif; }
         canvas { display: block; width: 100%; height: 100%; outline: none; }
         #message { position: absolute; margin: 2rem; max-width: 40rem; }
-        @media (prefers-color-scheme: light) { html, body { background: #eef0f4; color: #202329; } }
+        @media (prefers-color-scheme: light) {
+            :root { --ground: #ffcd1f; --title: #1a1c21; --ink: #1a1c21; --sheet: #fff; --data: #2a5bc7; --lit: #c8270a; --lit-ink: #fff; }
+            html, body { background: #eef0f4; color: #202329; }
+        }
+
+        /* Shown while the message is there and empty: it goes when the simulator starts, and is filled when it cannot. */
+        #loading { position: fixed; inset: 0; display: grid; place-content: center; background: var(--ground); color: var(--ink); opacity: 0; visibility: hidden; transition: opacity .4s, visibility .4s; }
+        #message:empty + #loading { opacity: 1; visibility: visible; }
+        #loading > div { --w: min(92vw, 88vh, 460px); position: relative; width: var(--w); }
+        h1 { display: flex; justify-content: space-between; margin: 0 0 calc(var(--w) * .035); font-size: calc(var(--w) * .058); line-height: 1.2; color: var(--title); }
+        #cells { display: grid; grid-template-columns: repeat(10, 1fr); gap: calc(var(--w) * .008); font: 600 calc(var(--w) * .034)/1 ui-monospace, "Liberation Mono", monospace; }
+        #cells i { display: grid; place-items: center; height: calc(var(--w) * .066); font-style: normal; background: color-mix(in srgb, var(--sheet) 35%, transparent); }
+        #cells .in { background: var(--sheet); animation: land .6s ease-out; }
+        @keyframes land { from { background: var(--lit); color: var(--lit-ink); transform: translateY(35%); } }
+        .up { display: block; width: calc(var(--w) * .062); height: calc(var(--w) * .075); margin-left: 47%; background: var(--data); clip-path: polygon(50% 0, 100% 46%, 68% 46%, 68% 100%, 32% 100%, 32% 46%, 0 46%); }
+        .bus { height: calc(var(--w) * .09); padding-left: calc(var(--w) * .03); background: var(--data); color: #fff; font-size: calc(var(--w) * .038); line-height: calc(var(--w) * .09); }
+        .bus b { position: absolute; left: 0; bottom: calc(var(--w) * .014); padding: 0 calc(var(--w) * .014); background: var(--lit); color: var(--lit-ink); font: 700 calc(var(--w) * .04)/calc(var(--w) * .062) ui-monospace, "Liberation Mono", monospace; opacity: 0; animation: ride 1.8s linear infinite; }
+        .bus b:nth-of-type(2) { animation-delay: .6s; }
+        .bus b:nth-of-type(3) { animation-delay: 1.2s; }
+        @keyframes ride {
+            0% { transform: translateX(calc(var(--w) * .9)); opacity: 0; }
+            10% { opacity: 1; }
+            70% { transform: translateX(calc(var(--w) * .449)); opacity: 1; }
+            92% { transform: translate(calc(var(--w) * .449), calc(var(--w) * -.09)); opacity: 1; }
+            100% { transform: translate(calc(var(--w) * .449), calc(var(--w) * -.12)); opacity: 0; }
+        }
+        @media (prefers-reduced-motion: reduce) { #loading, #cells .in, .bus b { transition: none; animation: none; } }
     </style>
+    <link rel="modulepreload" href="BUILD/simulator.js">
+    <link rel="preload" href="BUILD/simulator_bg.wasm" as="fetch" type="application/wasm" crossorigin>
     <script type="module" src="BUILD/start.js"></script>
 </head>
 <body>
-    <p id="message">Loading the simulator.</p>
-    <noscript><style>#message { display: none; }</style>The simulator needs JavaScript.</noscript>
+    <p id="message" role="status"></p>
+    <div id="loading" data-size="SIZE">
+        <div>
+            <h1><span>Loading the simulator</span><span id="percent"></span></h1>
+            <div id="cells" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+            <i class="up"></i>
+            <div class="bus" aria-hidden="true">Data bus<b>505</b><b>106</b><b>902</b></div>
+        </div>
+    </div>
+    <noscript><style>#loading { display: none !important; }</style>The simulator needs JavaScript.</noscript>
     <canvas id="simulator"></canvas>
 </body>
 </html>

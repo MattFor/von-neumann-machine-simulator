@@ -12,7 +12,8 @@ that set. Files without it keep the set that is currently loaded. `source` holds
 of a program typed on the Assembly tab, with its labels and comments.
 
 A program is saved as it was loaded or typed, without what running it changed. Only a
-`.ram` file holds the memory as it is now, as in Johnny.
+`.ram` file holds the memory as it is now, as in Johnny. Saved on the Assembly tab, a file
+holds the text there, or its words, also when it is not assembled yet.
 
 Files ending in `.asm` are programs as text. They do not say which machine they are for, so
 **Open** takes the loaded one if the text fits it, else the one with the fewest mistakes. A

@@ -133,6 +133,12 @@ impl VnmApp {
         // The page at a zoom of 1.
         let shown = ctx.pixels_per_point() / ctx.native_pixels_per_point().unwrap_or(1.0);
         let room = ctx.content_rect().size() * shown / MIN_SIZE;
+
+        // A hidden page has no size, which would ask for a zoom of 0.
+        if room.min_elem() <= 0.0 {
+            return;
+        }
+
         let fitted = self.zoom.min(room.min_elem());
 
         // Rounding must not ask for a new frame forever.
@@ -258,7 +264,7 @@ impl VnmApp {
                     .selectable_label(self.state.mode == UiMode::Debug, "Debug")
                     .clicked()
                 {
-                    self.state.mode = UiMode::Debug;
+                    self.state.go(UiMode::Debug);
                 }
 
                 let fits = ui.available_width() >= MACHINE_BAR;
@@ -290,11 +296,15 @@ impl VnmApp {
 
                 let message = &self.state.status_message;
 
-                if message.starts_with("Could not") {
-                    ui.colored_label(ui.visuals().error_fg_color, message);
-                    ui.separator();
-                } else if !message.is_empty() {
-                    ui.label(message);
+                // One too long for the window ends in ... and shows whole when hovered over.
+                if !message.is_empty() {
+                    let mut text = egui::RichText::new(message);
+
+                    if message.starts_with("Could not") {
+                        text = text.color(ui.visuals().error_fg_color);
+                    }
+
+                    ui.add(egui::Label::new(text).truncate());
                     ui.separator();
                 }
 
@@ -357,6 +367,7 @@ impl VnmApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::program::Program;
     use std::time::Duration;
 
     // The repaint each frame asks for, over a few frames of no input a second apart, so that
@@ -382,7 +393,6 @@ mod tests {
             .collect()
     }
 
-    // An emptied fetch makes Step do nothing, which the Machine tab would otherwise not explain.
     #[test]
     fn a_page_smaller_than_the_smallest_window_is_zoomed_out_until_it_fits() {
         let mut app = VnmApp {
@@ -392,13 +402,15 @@ mod tests {
         };
         let ctx = egui::Context::default();
 
-        // A phone upright, on its side, a big page, then a zoom picked there that a phone undoes.
+        // A phone upright, on its side, a big page, then a zoom picked there that a phone undoes,
+        // and a hidden page, which leaves the zoom alone.
         for (width, height, picked, expected) in [
             (390.0, 844.0, None, 390.0 / 854.0),
             (844.0, 390.0, None, 390.0 / 480.0),
             (1708.0, 960.0, None, 1.0),
             (1708.0, 960.0, Some(1.5), 1.5),
             (390.0, 844.0, None, 390.0 / 854.0),
+            (0.0, 0.0, None, 390.0 / 854.0),
             (1708.0, 960.0, None, 1.5),
         ] {
             if let Some(picked) = picked {
@@ -421,6 +433,7 @@ mod tests {
         assert_eq!(app.zoom, 1.5);
     }
 
+    // An emptied fetch makes Step do nothing, which the Machine tab would otherwise not explain.
     #[test]
     fn a_set_that_fails_its_check_says_why_in_the_status_bar() {
         let mut app = VnmApp {
@@ -645,6 +658,55 @@ mod tests {
         });
 
         assert!(shown, "row {last}");
+    }
+
+    // The cases of an exercise once ran out of the smallest window, and what they expect with them.
+    #[test]
+    fn the_smallest_window_shows_every_case_of_every_exercise() {
+        let mut app = VnmApp {
+            state: AppState::new(),
+            zoom: 1.0,
+            fitted: 0.0,
+        };
+        let ctx = egui::Context::default();
+        crate::gui::theme::apply(&ctx);
+        app.state.go(UiMode::Exercises);
+
+        for index in 0..app.state.exercises.list.len() {
+            app.state.exercises.pick(index);
+            let cases = app.state.exercises.current().cases.len();
+            let printed = "printed 250, 250, 250, 250, 250, 250, 250, 250, 250, ... instead of 750";
+            let program = Program::from_original(String::new(), &app.state.machine);
+            app.state.exercises.results = Some((program, vec![Err(printed.to_string()); cases]));
+
+            let mut shapes = Vec::new();
+
+            for frame in 0..3 {
+                let size = egui::vec2(854.0, 480.0);
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    time: Some((index * 3 + frame) as f64),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+
+                output.textures_delta.clear();
+                shapes = output.shapes;
+            }
+
+            for clipped in &shapes {
+                // An empty text has no bounds.
+                if let egui::Shape::Text(text) = &clipped.shape
+                    && !text.galley.text().is_empty()
+                {
+                    assert!(
+                        text.visual_bounding_rect().right() <= clipped.clip_rect.right() + 0.5,
+                        "{index} {:?}",
+                        text.galley.text()
+                    );
+                }
+            }
+        }
     }
 
     #[test]
