@@ -200,7 +200,7 @@ pub fn layout(
 mod tests {
     use super::*;
     use crate::app::gui_state::PRESETS;
-    use crate::machine::{Format, InstructionSet, MicroOp};
+    use crate::machine::{Format, InstructionSet, Machine, MicroOp};
     use egui::vec2;
 
     // Those of the machines, and one with more digits than a small card has room for.
@@ -317,6 +317,113 @@ mod tests {
                             assert!(arrow.top() >= ab.top() && arrow.bottom() <= ab.bottom());
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // The micro steps the machine does when it runs every code with these operands, seen from outside.
+    fn done_by(set: &InstructionSet) -> Vec<MicroOp> {
+        let (codes, operands, _) = set.limits();
+        let mut done = Vec::new();
+
+        for code in 0..=codes {
+            for operand in [0, 1, 2, 3, 0x400, 0x800].into_iter().filter(|operand| *operand <= operands) {
+                let mut machine = Machine::new();
+                machine.instruction_set = set.clone();
+                // Past the cell that is fixed on CARDIAC.
+                machine.load(&[0, set.join(code, operand)]);
+                machine.entry_point = 1;
+                machine.reset();
+                machine.push_input(1);
+
+                while machine.instructions == 0 && !machine.halted {
+                    machine.micro_step();
+                    done.extend(machine.last_op.filter(|op| !done.contains(op)));
+                }
+
+                // The end of the instruction, after a stop.
+                if machine.halted && !done.contains(&MicroOp::McZero) {
+                    done.push(MicroOp::McZero);
+                }
+            }
+        }
+
+        done
+    }
+
+    // The buttons of micro steps in the window. The list of steps names them in another font.
+    fn drawn(ctx: &egui::Context, state: &mut AppState, size: egui::Vec2, events: Vec<egui::Event>) -> Vec<(MicroOp, egui::Pos2)> {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| show(ui, state));
+        output.textures_delta.clear();
+
+        let texts = output.shapes.iter().filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => Some(text),
+            _ => None,
+        });
+
+        texts
+            .filter(|text| text.galley.job.sections[0].format.font_id.family == egui::FontFamily::Proportional)
+            .filter_map(|text| {
+                let op = MicroOp::ALL.into_iter().find(|op| op.info().0 == text.galley.text())?;
+
+                Some((op, text.visual_bounding_rect().center()))
+            })
+            .collect()
+    }
+
+    // Neither missing nor one too many, and each does what it says.
+    #[test]
+    fn the_buttons_are_the_steps_each_machine_does_and_each_fires_its_own() {
+        for (preset, set) in InstructionSet::presets().into_iter().enumerate() {
+            let mut wanted: Vec<&str> = done_by(&set).iter().map(|op| op.info().0).collect();
+            wanted.sort_unstable();
+
+            for size in [vec2(854.0, 1000.0), vec2(1180.0, 1000.0), vec2(2500.0, 1000.0)] {
+                let ctx = egui::Context::default();
+                crate::gui::theme::apply(&ctx);
+
+                let fresh = || {
+                    let mut state = AppState::new();
+                    state.switch(preset);
+                    state.advanced = true;
+                    state.machine.push_input(1);
+                    state
+                };
+                let mut state = fresh();
+
+                for _ in 0..2 {
+                    drawn(&ctx, &mut state, size, Vec::new());
+                }
+
+                let buttons = drawn(&ctx, &mut state, size, Vec::new());
+                let mut shown: Vec<&str> = buttons.iter().map(|(op, _)| op.info().0).collect();
+                shown.sort_unstable();
+                assert_eq!(shown, wanted, "{} {size}", set.name);
+
+                // Clicking them all is slow, so it is done in one window.
+                if size.x != 1180.0 {
+                    continue;
+                }
+
+                for (op, pos) in buttons {
+                    let mut state = fresh();
+                    drawn(&ctx, &mut state, size, vec![egui::Event::PointerMoved(pos)]);
+
+                    for pressed in [true, false] {
+                        let button = egui::PointerButton::Primary;
+                        let modifiers = egui::Modifiers::NONE;
+                        let click = egui::Event::PointerButton { pos, button, pressed, modifiers };
+
+                        drawn(&ctx, &mut state, size, vec![click]);
+                    }
+
+                    assert_eq!(state.machine.last_op, Some(op), "{} {size} {}", set.name, op.info().0);
                 }
             }
         }

@@ -3,8 +3,8 @@ use std::ops::RangeInclusive;
 use egui::{Align2, Color32, FontId, Painter, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::{
-    BUTTON_HEIGHT, CARD_MARGIN, REGISTER_HEIGHT, hand_ops, micro_key, register, theme, tight_buttons,
-    wire, word_drag,
+    BUTTON_HEIGHT, CARD_MARGIN, REGISTER_HEIGHT, hand_ops, micro_key, register, tested_by, theme,
+    tight_buttons, wire, word_drag,
 };
 use crate::machine::{Machine, MicroOp};
 
@@ -86,7 +86,7 @@ fn diagram(ui: &mut Ui, machine: &mut Machine, card: Rect, ports: Ports, around:
     let last = machine.last_op;
 
     let heading = ui.heading("ALU").rect;
-    zero_lamp(ui, machine.cpu.acc == 0, pos2(acc.right(), heading.center().y));
+    lamps(ui, machine, pos2(acc.right(), heading.center().y), heading.right() + 8.0);
 
     ui.painter().text(
         acc.center_top() - vec2(0.0, 2.0),
@@ -123,7 +123,7 @@ fn diagram(ui: &mut Ui, machine: &mut Machine, card: Rect, ports: Ports, around:
     let color = if fed { colors.active } else { colors.arrow };
     wire::draw(around, &[pos2(ports.feed, card.bottom()), pos2(ports.feed, acc.bottom())], color, true);
 
-    let ops = hand_ops(&machine.instruction_set, &BUTTONS);
+    let ops = hand_ops(&machine.instruction_set, machine.recording.is_some(), &BUTTONS);
     let of = |group: &[MicroOp]| -> Vec<MicroOp> { ops.iter().copied().filter(|op| group.contains(op)).collect() };
     let top = acc.bottom() + KEYS_TOP;
     let between = ports.arithmetic + 4.0..=(ports.out - 6.0).max(ports.arithmetic + 4.0);
@@ -134,9 +134,10 @@ fn diagram(ui: &mut Ui, machine: &mut Machine, card: Rect, ports: Ports, around:
             ui.spacing_mut().button_padding.x = 1.0; // of one width, some labels just fit
 
             let own = of(&BUTTONS[4..8]);
-            let console = top + own.len() as f32 * KEY_PITCH + 6.0;
+            let gap = if own.is_empty() { 0.0 } else { 6.0 };
+            let console = top + own.len() as f32 * KEY_PITCH + gap;
 
-            keys(ui, &ARITHMETIC, acc.left()..=ports.arithmetic, top)
+            keys(ui, &of(&ARITHMETIC), acc.left()..=ports.arithmetic, top)
                 .or(keys(ui, &own, between.clone(), top))
                 .or(keys(ui, &of(&BUTTONS[8..]), between, console))
         })
@@ -161,22 +162,68 @@ fn keys(ui: &mut Ui, ops: &[MicroOp], x: RangeInclusive<f32>, top: f32) -> Optio
     fired
 }
 
-// Said in words too, not only by colour.
-fn zero_lamp(ui: &mut Ui, zero: bool, right_center: egui::Pos2) {
-    let visuals = ui.visuals();
-    let (text, color, fill, edge) = if zero {
-        let on = visuals.warn_fg_color;
-        ("= 0", on, on.gamma_multiply(0.16), on)
-    } else {
-        ("not 0", visuals.weak_text_color(), Color32::TRANSPARENT, visuals.window_stroke.color)
-    };
-    let lamp = Align2::RIGHT_CENTER.anchor_size(right_center, vec2(48.0, 20.0));
+// What the conditional jumps test, from the right: the flags on a machine that has them, else
+// whether the accumulator is zero. A set with flags may test that too, if there is room for it.
+fn lamps(ui: &mut Ui, machine: &Machine, right_center: egui::Pos2, left: f32) {
+    let set = &machine.instruction_set;
+    let flags = set.format.flags;
+    let zero_tests = tested_by(set, &[MicroOp::InsToPcIfZero, MicroOp::PcIncIfZero]);
+    let mut right = right_center.x;
 
-    ui.painter().rect(lamp, 10.0, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
-    ui.painter().text(lamp.center(), Align2::CENTER_CENTER, text, FontId::proportional(13.0), color);
-    ui.interact(lamp, ui.scope_id().with("zero_lamp"), Sense::hover()).on_hover_text(
-        "Whether the accumulator is zero, which is what TST, JZ and the =0: micro steps test",
-    );
+    for (shown, on, texts, width, hint) in [
+        (
+            flags,
+            machine.cpu.zero,
+            ["ZF 0", "ZF 1"],
+            40.0,
+            format!(
+                "The zero flag: whether the last plus or minus gave zero, whatever the accumulator holds since{}",
+                tested_by(set, &[MicroOp::InsToPcIfZeroFlag])
+            ),
+        ),
+        (
+            flags,
+            machine.cpu.carry,
+            ["CF 0", "CF 1"],
+            40.0,
+            format!(
+                "The carry flag: whether the last plus went past the top, or the last minus borrowed nothing{}",
+                tested_by(set, &[MicroOp::InsToPcIfCarry])
+            ),
+        ),
+        (
+            !flags || !zero_tests.is_empty(),
+            machine.cpu.acc == 0,
+            ["not 0", "= 0"],
+            48.0,
+            format!("Whether the accumulator is zero{zero_tests}"),
+        ),
+    ] {
+        if !shown || flags && right - width < left {
+            continue;
+        }
+
+        let rect = Align2::RIGHT_CENTER.anchor_size(pos2(right, right_center.y), vec2(width, 20.0));
+
+        lamp(ui, rect, on, texts[on as usize], &hint);
+        right = rect.left() - 4.0;
+    }
+}
+
+// Said in words too, not only by colour.
+fn lamp(ui: &mut Ui, rect: Rect, on: bool, text: &str, hint: &str) {
+    let visuals = ui.visuals();
+    let (color, fill, edge) = if on {
+        let on = visuals.warn_fg_color;
+        (on, on.gamma_multiply(0.16), on)
+    } else {
+        (visuals.weak_text_color(), Color32::TRANSPARENT, visuals.window_stroke.color)
+    };
+
+    ui.painter().rect(rect, 10.0, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(13.0), color);
+    ui.interact(rect, ui.scope_id().with(("lamp", &text[..2])), Sense::hover())
+        .on_hover_text(hint);
 }
 
 #[cfg(test)]
@@ -198,8 +245,14 @@ mod tests {
                 let mut machine = Machine::new();
                 machine.instruction_set = set.clone();
 
-                for acc in [set.format.acc_min, 0, set.format.acc_max] {
+                for (acc, recording) in [
+                    (set.format.acc_min, None),
+                    (0, None),
+                    (0, Some(Vec::new())),
+                    (set.format.acc_max, None),
+                ] {
                     machine.cpu.acc = acc;
+                    machine.recording = recording;
 
                     // Nothing sits on the way out but the accumulator it starts from.
                     let clear = |rect: Rect| rect.bottom() <= at.acc.bottom() + 0.1 || rect.right() <= at.out - 3.0;
@@ -210,6 +263,52 @@ mod tests {
                 }
             }
         }
+    }
+
+    // SAP-1's JZ jumps on the flag, which LDA leaves alone: a zero just loaded lit the lamp.
+    #[test]
+    fn the_lamps_show_what_the_jumps_of_the_machine_test() {
+        let mut both = InstructionSet::default();
+        both.format.flags = true;
+
+        for (set, width, wanted) in [
+            (InstructionSet::sap1(), 150.0, "ZF 0 CF 1"),
+            (InstructionSet::johnny(), 150.0, "= 0"),
+            (both.clone(), 150.0, "ZF 0 CF 1"),
+            (both, 210.0, "ZF 0 CF 1 = 0"),
+        ] {
+            let ctx = egui::Context::default();
+            theme::apply(&ctx);
+            let card = Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 600.0));
+            let mut machine = Machine::new();
+            machine.instruction_set = set;
+            machine.cpu.carry = true;
+
+            let input = egui::RawInput { screen_rect: Some(card), ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(card.shrink(CARD_MARGIN)), |ui| {
+                    show(ui, &mut machine, card);
+                });
+            });
+            output.textures_delta.clear();
+
+            let lamps: Vec<&str> = output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) => Some(text.galley.text()),
+                    _ => None,
+                })
+                .filter(|text| text.starts_with("ZF") || text.starts_with("CF") || text.ends_with(" 0"))
+                .collect();
+
+            assert_eq!(lamps.join(" "), wanted, "{width}");
+        }
+
+        let hint = |set: InstructionSet, op| tested_by(&set, &[op]);
+        assert_eq!(hint(InstructionSet::sap1(), MicroOp::InsToPcIfZeroFlag), ". Tested by JZ");
+        assert_eq!(hint(InstructionSet::lmc(), MicroOp::InsToPcIfZero), ". Tested by BRZ");
+        assert_eq!(hint(InstructionSet::cardiac(), MicroOp::InsToPcIfZero), "");
     }
 
     // A smaller format leaves registers outside it until the machine next touches them.

@@ -91,7 +91,17 @@ pub fn entry(ui: &mut Ui, picked: bool, title: &str, mark: &str) -> Response {
     )
 }
 
-// Micro steps only some machines use; they get a button when the loaded set has them.
+// The end of an instruction, the decoding and the plain jump: a word of an unknown code runs the
+// first three, and the rest have a place on the diagram. They always get a button.
+const ESSENTIAL: [MicroOp; 5] = [
+    MicroOp::PcInc,
+    MicroOp::McZero,
+    MicroOp::Stop,
+    MicroOp::InsToMc,
+    MicroOp::InsToPc,
+];
+
+// Micro steps for a few machines only, which a recording does not offer to the others.
 const OCCASIONAL: [MicroOp; 14] = [
     MicroOp::InsToPcIfNonNegative,
     MicroOp::InsToPcIfNegative,
@@ -109,12 +119,14 @@ const OCCASIONAL: [MicroOp; 14] = [
     MicroOp::DbToOut,
 ];
 
-// The micro steps of `ops` that get a button: the usual ones, and the others the set uses.
-pub fn hand_ops(set: &InstructionSet, ops: &[MicroOp]) -> Vec<MicroOp> {
+// The micro steps of `ops` that get a button: those the set uses, in its fetch or in any of its
+// instructions. While recording a new one, also the usual ones that no other uses.
+pub fn hand_ops(set: &InstructionSet, recording: bool, ops: &[MicroOp]) -> Vec<MicroOp> {
     ops.iter()
         .copied()
         .filter(|op| {
-            !OCCASIONAL.contains(op)
+            ESSENTIAL.contains(op)
+                || recording && !OCCASIONAL.contains(op)
                 || set.fetch.contains(op)
                 || set
                     .definitions
@@ -122,6 +134,21 @@ pub fn hand_ops(set: &InstructionSet, ops: &[MicroOp]) -> Vec<MicroOp> {
                     .any(|definition| definition.steps().contains(op))
         })
         .collect()
+}
+
+// The names of the instructions that do one of `ops`, for a hint; empty if none does.
+fn tested_by(set: &InstructionSet, ops: &[MicroOp]) -> String {
+    let names: Vec<&str> = set
+        .definitions
+        .iter()
+        .filter(|definition| definition.steps().iter().any(|op| ops.contains(op)))
+        .map(|definition| definition.mnemonic.as_str())
+        .collect();
+
+    match names[..] {
+        [] => String::new(),
+        _ => format!(". Tested by {}", names.join(", ")),
+    }
 }
 
 // Drawn cards: their margin with the edge, and the height of a button and of a register.
@@ -209,6 +236,7 @@ pub fn listing(steps: &[MicroOp]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::machine::Opcode;
     use egui::CornerRadius;
 
     // Every machine's set, and one with more digits than a small card has room for.
@@ -221,7 +249,11 @@ mod tests {
         long.format.codes = None;
         long.format.cells = None;
 
-        InstructionSet::presets().into_iter().chain([long]).collect()
+        // Its JZ tests the accumulator, not the flag.
+        let mut flags = InstructionSet::default();
+        flags.format.flags = true;
+
+        InstructionSet::presets().into_iter().chain([long, flags]).collect()
     }
 
     // What a card draws stays in it, and no button, field or text lies over another. `clear` tells
@@ -259,7 +291,8 @@ mod tests {
             .filter(|rect| rect.height() < 30.0)
             .collect();
 
-        assert!(boxes.len() > 8, "{name}");
+        // Bonsai's ALU has only two buttons, beside the lamp and the accumulator.
+        assert!(boxes.len() > 3, "{name}");
 
         for (index, rect) in boxes.iter().enumerate() {
             assert!(card.contains_rect(*rect) && clear(*rect), "{name}: {rect:?}");
@@ -282,7 +315,7 @@ mod tests {
 
 
     #[test]
-    fn every_micro_step_of_the_loaded_set_has_one_button_and_the_others_none() {
+    fn every_micro_step_of_the_loaded_set_has_a_button_and_a_recording_offers_the_usual_ones() {
         let bus = [
             MicroOp::RamToDb,
             MicroOp::DbToRam,
@@ -303,25 +336,65 @@ mod tests {
         fetching.fetch.insert(0, MicroOp::DbToAb);
 
         for set in InstructionSet::presets().into_iter().chain([fetching.clone()]) {
-            let shown = [
-                hand_ops(&set, &alu_view::BUTTONS),
-                hand_ops(&set, &control_unit_view::BUTTONS),
-                bus.to_vec(),
-            ]
-            .concat();
-            let steps = set.definitions.iter().map(|definition| definition.steps());
+            for recording in [false, true] {
+                let shown = [
+                    hand_ops(&set, recording, &alu_view::BUTTONS),
+                    hand_ops(&set, recording, &control_unit_view::BUTTONS),
+                    bus.to_vec(),
+                ]
+                .concat();
+                let steps = set.definitions.iter().map(|definition| definition.steps());
 
-            for op in steps.chain([&set.fetch[..]]).flatten() {
-                assert!(shown.contains(op), "{} {op:?}", set.name);
+                for op in steps.chain([&set.fetch[..], &ESSENTIAL]).flatten() {
+                    assert!(shown.contains(op), "{} {op:?}", set.name);
+                }
+
+                for op in MicroOp::ALL {
+                    assert!(!recording || shown.contains(&op) || OCCASIONAL.contains(&op), "{op:?}");
+                }
             }
         }
 
-        let standard = InstructionSet::default();
+        // A word of an unknown code runs these.
+        for op in [Opcode::Nop, Opcode::Halt].iter().flat_map(|opcode| opcode.micro()) {
+            assert!(ESSENTIAL.contains(op), "{op:?}");
+        }
 
-        assert!(!hand_ops(&InstructionSet::johnny(), &MicroOp::ALL).contains(&MicroOp::DbToAb));
-        assert!(hand_ops(&fetching, &MicroOp::ALL).contains(&MicroOp::DbToAb));
-        assert!(!hand_ops(&standard, &MicroOp::ALL).contains(&MicroOp::Shift));
-        assert!(hand_ops(&InstructionSet::cardiac(), &MicroOp::ALL).contains(&MicroOp::Shift));
-        assert!(hand_ops(&InstructionSet::sap1(), &MicroOp::ALL).contains(&MicroOp::InsToPcIfCarry));
+        // Recorded, an instruction keeps its buttons.
+        let mut recorded = InstructionSet::johnny();
+        recorded.definitions[1].micro = vec![MicroOp::Times];
+        recorded.definitions[1].opcode = Opcode::Custom;
+        assert!(hand_ops(&recorded, false, &alu_view::BUTTONS).contains(&MicroOp::Times));
+        assert!(hand_ops(&fetching, false, &MicroOp::ALL).contains(&MicroOp::DbToAb));
+    }
+
+    // Written out by hand from what each machine's instructions do, not worked out like the code.
+    #[test]
+    fn every_machine_shows_the_buttons_it_should() {
+        let alu = [
+            ("Default", "plus minus times divide acc++ acc-- acc:=0 in->acc acc->out"),
+            ("Johnny", "plus minus acc++ acc-- acc:=0"),
+            ("Bonsai", "acc++ acc--"),
+            ("LMC", "plus minus in->acc acc->out"),
+            ("MARIE", "plus minus acc:=0 in->acc acc->out"),
+            ("CARDIAC", "plus minus shift in->db db->out"),
+            ("SAP-1", "plus minus acc->out"),
+        ];
+        let control = [
+            "ins->mc ins->db ins->pc =0:ins->pc pc++ =0:pc++ mc:=0 stop",
+            "ins->mc ins->pc pc++ =0:pc++ mc:=0 stop",
+            "ins->mc ins->pc pc++ =0:pc++ mc:=0 stop",
+            "ins->mc ins->pc =0:ins->pc >=0:ins->pc pc++ mc:=0 stop",
+            "pc->db ins->mc db->ab ins->pc ab->pc pc++ =0:pc++ >0:pc++ <0:pc++ mc:=0 stop",
+            "ins->mc ins->pc <0:ins->pc ret->db ab:=last pc++ mc:=0 stop",
+            "ins->mc ins->db ins->pc cf:ins->pc zf:ins->pc pc++ mc:=0 stop",
+        ];
+        let labels = |ops: Vec<MicroOp>| ops.iter().map(|op| op.info().0).collect::<Vec<_>>().join(" ");
+
+        for ((set, (name, alu)), control) in InstructionSet::presets().iter().zip(alu).zip(control) {
+            assert_eq!(set.name, name);
+            assert_eq!(labels(hand_ops(set, false, &alu_view::BUTTONS)), alu, "{name}");
+            assert_eq!(labels(hand_ops(set, false, &control_unit_view::BUTTONS)), control, "{name}");
+        }
     }
 }

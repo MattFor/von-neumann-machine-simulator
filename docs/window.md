@@ -78,11 +78,13 @@ where the screen has no room for more.
   below, and its operand goes on to the address bus or, in a jump, to the program counter
   (PC). **Micro Step** does the marked step. Every micro step the loaded set uses is also a
   button, most of them on the arrow they send a value along, so the machine can be driven by
-  hand, and **Record** turns the buttons pressed into a new instruction. **Set entry** makes
-  the program counter the address **Reset** starts from.
+  hand, and **Record** turns the buttons pressed into a new instruction. While it records, the
+  usual steps no other instruction uses have buttons too. **Set entry** makes the program
+  counter the address **Reset** starts from.
 - **ALU** (advanced view): the accumulator (ACC). The arithmetic sits on the way a number
   takes from the data bus into it, and beside it are the other micro steps. The lamp in
-  the corner tells whether the accumulator is zero.
+  the corner tells whether the accumulator is zero. A machine with flags, like SAP-1, has a
+  lamp for its carry (`CF`) and one for its zero flag (`ZF`) there, which its jumps test.
 - **Instruction Set**: rename instructions, change their codes or add custom
   aliases, and save the set as JSON or as Johnny's `.mc` microcode. An instruction
   set to `Custom` has its micro steps edited right there, and so does the fetch. The button
