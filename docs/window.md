@@ -60,10 +60,14 @@ The keys work on the Machine and Assembly tabs, the zoom everywhere.
   numbers and press Enter; a running program carries on by itself. Numbers sent before
   a run or after a halt are for the next **Run**. `0x` and `0b`
   values are words in the machine's encoding, as with `--input`.
-- **Control unit** (advanced view): shows the micro steps of the
-  current instruction. **Micro Step** does one of them at a time. Every micro step
-  the loaded set uses is also a button, so the machine can be driven by hand, and
-  **Record** turns the buttons pressed into a new instruction.
+- **Control unit** (advanced view): shows the way of an instruction. It comes from the
+  data bus into the instruction register (IR), its code picks the micro steps in the table
+  below, and its operand goes on to the address bus or, in a jump, to the program counter
+  (PC). **Micro Step** does the marked step. Every micro step the loaded set uses is also a
+  button, most of them on the arrow they send a value along, so the machine can be driven by
+  hand, and **Record** turns the buttons pressed into a new instruction. **Set entry** makes
+  the program counter the address **Reset** starts from.
+- **ALU** (advanced view): the accumulator, whether it is zero, and the arithmetic.
 - **Instruction Set**: rename instructions, change their codes or add custom
   aliases, and save the set as JSON or as Johnny's `.mc` microcode. An instruction
   set to `Custom` has its micro steps edited right there, and so does the fetch. The button

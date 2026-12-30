@@ -224,8 +224,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
                   so press it again to carry on."),
             Title("Where a program starts"),
             Text("A program starts at address 0. To start it somewhere else, switch on \
-                  *Advanced*, set the program counter in the CPU card and press *Set as entry \
-                  point*. *Reset* starts there from then on, and the button is greyed out while \
+                  *Advanced*, set the program counter (PC) in the Control Unit card and press \
+                  *Set entry*. *Reset* starts there from then on, and the button is greyed out while \
                   the program counter is on it."),
         ]),
         ("Registers and trace", &[
@@ -265,7 +265,10 @@ const GUIDE: [(&str, &[Section]); 5] = [
                   themselves."),
             Text("The fetch belongs to the instruction set, so a set can change it."),
             Title("Watching them"),
-            Text("Switch on *Advanced*. The Control Unit card marks the next step with `>`. \
+            Text("Switch on *Advanced*. The Control Unit card shows the way of an instruction: \
+                  from the data bus into the instruction register (IR), its code down to the micro \
+                  steps, its operand to the address bus or the program counter (PC). The way used \
+                  last lights up, and the next step is marked. \
                   *Micro Step* (F11) carries out only that one, *Step* finishes the instruction."),
         ]),
         ("By hand", &[
@@ -274,22 +277,23 @@ const GUIDE: [(&str, &[Section]); 5] = [
             Rows(&[
                 ("Under the top bar", "The transfers of the address bus, on its arrows."),
                 ("Above the bottom bar", "The transfers of the data bus, on its arrows."),
-                ("CPU card", "The arithmetic."),
-                ("Control Unit card", "The rest."),
+                ("Control Unit card", "The rest of an instruction's way, on its arrows, and what \
+                                       moves the program counter under it."),
+                ("ALU card", "The arithmetic."),
             ]),
             Text("Steps only some machines use, like CARDIAC's `shift` or SAP-1's `cf:ins->pc`, \
                   get their button when the loaded instruction set has them."),
             Title("Values on the buses"),
             Text("The number on the address bus (top) and on the data bus (bottom) put a value on \
-                  either bus directly. Like the accumulator in the CPU card, the data bus takes a \
+                  either bus directly. Like the accumulator in the ALU card, the data bus takes a \
                   whole word in the machine's radix, so on MARIE `FFFF` is -1."),
-            Text("The CPU card also says whether the accumulator is zero, which is what `TST`, \
+            Text("The ALU card also says whether the accumulator is zero, which is what `TST`, \
                   `JZ` and the `=0:` steps look at."),
         ]),
         ("Custom instructions", &[
             Title("Recording"),
             Text("In the Control Unit card type a name and press *Record*. Press the micro step \
-                  buttons in the order the instruction should do them, then *Stop recording*. The \
+                  buttons in the order the instruction should do them, then *Finish*. The \
                   new instruction gets the next free code and can be picked in the memory like \
                   any other."),
             Text("Finish with `pc++`, or the program never moves on, and then `mc:=0`, which ends \
@@ -364,8 +368,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
                                                    slider"),
                 ("Show control unit", "*Advanced*, top right"),
                 ("One micro step", "*Micro Step* in the Control Unit card"),
-                ("Micro step buttons", "Same names, on the bus arrows and in the CPU and Control \
-                                        Unit cards"),
+                ("Micro step buttons", "Same names, on the bus arrows and in the Control Unit and \
+                                        ALU cards"),
                 ("ManuellAb", "The number on the address bus"),
                 ("ManuellDb", "The number on the data bus"),
                 ("RAM write panel", "Edit the cells in the Memory card"),

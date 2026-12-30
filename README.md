@@ -23,7 +23,7 @@ It is also a modern alternative to the [Johnny simulator](https://github.com/Lau
 - 21 exercises that test a program against every case and report what went wrong. Teachers can [write custom sets](docs/exercises.md).
 - Custom machines: record instructions, edit their micro steps, and set the radix, the word size and the number of cells.
 
-![The advanced view of the Johnny machine part way through a SAVE instruction, with the control unit, the CPU and both buses](docs/images/control-unit.png)
+![The advanced view of the Johnny machine part way through a SAVE instruction, with the control unit, the ALU and both buses](docs/images/control-unit.png)
 
 ## Install
 

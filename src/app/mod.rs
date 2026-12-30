@@ -28,7 +28,7 @@ const CUSTOM: (&str, &str) = (
      to get its set back",
 );
 
-// Remembered between launches: speed, the memory, registers, CPU, console and control unit
+// Remembered between launches: speed, the memory, registers, ALU, console and control unit
 // toggles, then the advanced view and whether the words are Johnny's, for older builds.
 type Settings = (usize, bool, bool, bool, bool, bool, bool, bool);
 
@@ -66,14 +66,14 @@ impl VnmApp {
             cc.egui_ctx.set_zoom_factor(zoom.clamp(0.5, controls::MAX_ZOOM));
         }
 
-        if let Some((speed, memory, registers, cpu, console, control_unit, advanced, johnny)) = cc
+        if let Some((speed, memory, registers, alu, console, control_unit, advanced, johnny)) = cc
             .storage
             .and_then(|storage| eframe::get_value::<Settings>(storage, eframe::APP_KEY))
         {
             state.speed = speed.clamp(MIN_SPEED, MAX_SPEED);
             state.show_memory = memory;
             state.show_registers = registers;
-            state.show_cpu = cpu;
+            state.show_alu = alu;
             state.show_console = console;
             state.show_control_unit = control_unit;
             state.advanced = advanced;
@@ -103,7 +103,7 @@ impl eframe::App for VnmApp {
             state.speed,
             state.show_memory,
             state.show_registers,
-            state.show_cpu,
+            state.show_alu,
             state.show_console,
             state.show_control_unit,
             state.advanced,
@@ -497,7 +497,7 @@ mod tests {
                         state.show_memory = mask & 2 != 0;
                         state.show_registers = mask & 4 != 0;
                         state.show_control_unit = mask & 8 != 0;
-                        state.show_cpu = mask & 16 != 0;
+                        state.show_alu = mask & 16 != 0;
                         state.show_console = mask & 32 != 0;
 
                         let mut shapes = Vec::new();

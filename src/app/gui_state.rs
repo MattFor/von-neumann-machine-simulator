@@ -164,7 +164,7 @@ pub struct AppState {
     pub show_memory: bool,
     pub show_registers: bool,
     pub show_control_unit: bool,
-    pub show_cpu: bool,
+    pub show_alu: bool,
     pub show_console: bool,
 
     pub status_message: String,
@@ -198,7 +198,7 @@ impl AppState {
             show_memory: true,
             show_registers: true,
             show_control_unit: true,
-            show_cpu: true,
+            show_alu: true,
             show_console: true,
 
             status_message: String::new(),
@@ -507,7 +507,7 @@ impl AppState {
                 self.show_memory,
                 self.show_registers,
                 self.show_control_unit,
-                self.show_cpu,
+                self.show_alu,
                 self.show_console,
             ],
             self.preset,

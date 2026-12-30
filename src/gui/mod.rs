@@ -1,8 +1,8 @@
 pub mod address_bus_view;
+pub mod alu_view;
 pub mod assembly_view;
 pub mod console_view;
 pub mod control_unit_view;
-pub mod cpu_view;
 pub mod data_bus_view;
 pub mod format_view;
 pub mod guide_view;
@@ -11,6 +11,7 @@ pub mod memory_view;
 pub mod register_view;
 pub mod theme;
 pub mod trace_view;
+mod wire;
 
 use std::ops::RangeInclusive;
 
@@ -176,7 +177,7 @@ mod tests {
             MicroOp::InsToAb,
             MicroOp::PcToAb,
         ];
-        let all = [&cpu_view::BUTTONS[..], &control_unit_view::BUTTONS[..], &bus[..]].concat();
+        let all = [&alu_view::BUTTONS[..], &control_unit_view::BUTTONS[..], &bus[..]].concat();
 
         for op in MicroOp::ALL {
             assert_eq!(all.iter().filter(|other| **other == op).count(), 1, "{op:?}");
@@ -188,7 +189,7 @@ mod tests {
 
         for set in InstructionSet::presets().into_iter().chain([fetching.clone()]) {
             let shown = [
-                hand_ops(&set, &cpu_view::BUTTONS),
+                hand_ops(&set, &alu_view::BUTTONS),
                 hand_ops(&set, &control_unit_view::BUTTONS),
                 bus.to_vec(),
             ]

@@ -254,12 +254,12 @@ pub fn view_menu(ui: &mut Ui, state: &mut AppState) {
                 (
                     &mut state.show_control_unit,
                     "Control unit",
-                    "The micro steps inside an instruction: watch them, fire them by hand or record a custom instruction",
+                    "The program counter and the micro steps inside an instruction: watch them, fire them by hand or record a custom instruction",
                 ),
                 (
-                    &mut state.show_cpu,
-                    "CPU",
-                    "Program counter, accumulator and the arithmetic buttons",
+                    &mut state.show_alu,
+                    "ALU",
+                    "The accumulator and the arithmetic buttons",
                 ),
                 (
                     &mut state.show_console,

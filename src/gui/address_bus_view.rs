@@ -1,49 +1,41 @@
-use egui::{Align2, Button, FontId, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, FontId, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 
-use super::{data_bus_view, memory_view, radix_drag, theme};
+use super::{control_unit_view, data_bus_view, memory_view, radix_drag, theme, wire};
 use crate::assembler::number;
-use crate::machine::{Machine, MicroOp};
+use crate::machine::{Format, Machine, MicroOp};
 
 const BUS_HEIGHT: f32 = 26.0;
 const TRANSFER_HEIGHT: f32 = 40.0;
-const ARROW_PITCH: f32 = 90.0; // room for a button label
+const ARROW_PITCH: f32 = 90.0;
 
 pub const HEIGHT: f32 = BUS_HEIGHT + TRANSFER_HEIGHT;
 
 // Each arrow connects the address bus along the top to the card below it: a downward arrow into
-// `memory`, `ins->ab` up from `control_unit`, and `pc->ab` up from `pc`. None when hidden. With
-// no card showing the PC, `pc->ab` rises from the control unit beside `ins->ab` instead, so its
-// button stays wherever the control unit's are.
+// `memory`, and up from `control_unit` `ins->ab` over the operand of the instruction register and
+// `pc->ab` over the program counter. None when hidden.
 pub fn transfers(
     rect: Rect,
     memory: Option<Rect>,
     control_unit: Option<Rect>,
-    pc: Option<Rect>,
+    format: Format,
 ) -> Vec<(Option<MicroOp>, Rect)> {
     let center_y = rect.top() + BUS_HEIGHT + TRANSFER_HEIGHT / 2.0;
+    let cell = |x: f32, width: f32| Rect::from_center_size(pos2(x, center_y), vec2(width, TRANSFER_HEIGHT));
     let mut cells = Vec::new();
-    let control_unit_ops: &[Option<MicroOp>] = match pc {
-        Some(_) => &[Some(MicroOp::InsToAb)],
-        None => &[Some(MicroOp::InsToAb), Some(MicroOp::PcToAb)],
-    };
 
-    for (card, ops) in [
-        (memory, &[None][..]),
-        (control_unit, control_unit_ops),
-        (pc, &[Some(MicroOp::PcToAb)][..]),
-    ] {
-        let Some(card) = card else {
-            continue;
-        };
+    if let Some(card) = memory {
+        cells.push((None, cell(card.center().x, card.width().min(ARROW_PITCH))));
+    }
 
-        let pitch = (card.width() / ops.len() as f32).min(ARROW_PITCH);
-        let offset = (ops.len() as f32 - 1.0) / 2.0;
+    if let Some(card) = control_unit {
+        let ports = control_unit_view::ports(card, format);
+        let [operand, pc] = [ports.operand, ports.pc].map(|port| port.center().x);
+        let width = control_unit_view::TRANSFER_WIDTH
+            .min(pc - operand)
+            .min(2.0 * (card.right() - pc));
 
-        for (index, &op) in ops.iter().enumerate() {
-            let center = pos2(card.center().x + (index as f32 - offset) * pitch, center_y);
-
-            cells.push((op, Rect::from_center_size(center, vec2(pitch, TRANSFER_HEIGHT))));
-        }
+        cells.push((Some(MicroOp::InsToAb), cell(operand, width)));
+        cells.push((Some(MicroOp::PcToAb), cell(pc, width)));
     }
 
     cells
@@ -55,7 +47,6 @@ pub fn show(
     machine: &mut Machine,
     memory: Option<Rect>,
     control_unit: Option<Rect>,
-    pc: Option<Rect>,
 ) {
     let colors = theme::address_bus(ui.visuals().dark_mode);
     let ab_fed = matches!(
@@ -123,27 +114,25 @@ pub fn show(
         }
     }
 
-    for (op, cell) in transfers(rect, memory, control_unit, pc) {
+    for (op, cell) in transfers(rect, memory, control_unit, format) {
         let (down, is_active) = match op {
             None => (true, ab_fed),
             Some(op) => (false, machine.last_op == Some(op)),
         };
         let arrow_color = if is_active { colors.active } else { colors.arrow };
 
-        ui.painter()
-            .add(data_bus_view::arrow(cell, down, arrow_color));
+        let (from, to) = if down {
+            (cell.center_top(), cell.center_bottom())
+        } else {
+            (cell.center_bottom(), cell.center_top())
+        };
 
-        if let Some(op) = op {
-            let (label, hint) = op.info();
-            let button = Rect::from_center_size(cell.center(), vec2(cell.width() - 4.0, 22.0));
+        wire::draw(ui.painter(), &[from, to], arrow_color, true);
 
-            if ui
-                .put(button, Button::new(label))
-                .on_hover_text(hint)
-                .clicked()
-            {
-                machine.manual(op);
-            }
+        if let Some(op) = op
+            && data_bus_view::transfer_button(ui, cell, op)
+        {
+            machine.manual(op);
         }
     }
 }
