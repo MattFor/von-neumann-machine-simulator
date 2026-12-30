@@ -25,8 +25,9 @@ fn panel(ui: &mut Ui, rect: egui::Rect, add: impl FnOnce(&mut Ui)) {
     };
 
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-        // Contents that do not fit are cut off instead of running into the next card.
-        ui.shrink_clip_rect(rect);
+        // Contents that do not fit are cut off instead of running into the next card. A pixel to
+        // spare: zoomed, the edge of the card can come out on the one beside it.
+        ui.shrink_clip_rect(rect.expand(1.0 / ui.pixels_per_point()));
 
         egui::Frame::new()
             .fill(ui.visuals().window_fill)
@@ -196,7 +197,8 @@ pub fn layout(
     let cards = std::array::from_fn(|index| {
         shown[index].then(|| {
             let right = left + width * weights[index] / total;
-            let card = Rect::from_min_max(pos2(left, cards_top), pos2(right, bus_top));
+            // On whole points: egui rounds what is in a card up, which hid the card's right edge.
+            let card = Rect::from_min_max(pos2(left.floor(), cards_top), pos2(right.floor(), bus_top));
 
             left = right + gap;
             card

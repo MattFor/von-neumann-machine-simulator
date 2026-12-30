@@ -486,8 +486,12 @@ mod tests {
                     app.state.mode = mode;
                     app.state.exercises.started = true;
 
-                    // The text has no rows of cells, so it needs only the most crowded views.
-                    for mask in if mode == UiMode::Machine { 0..64 } else { 60..64 } {
+                    // The text has no rows of cells, so it needs only the most crowded views. A few
+                    // wider windows, where the cards come out at other fractions of a point.
+                    let views = if mode == UiMode::Machine { 0..64 } else { 60..64 };
+                    let wider = [1.5, 4.0, 5.0].into_iter().flat_map(|extra| [(11, extra), (61, extra)]);
+
+                    for (mask, extra) in views.map(|mask| (mask, 0.0)).chain(wider) {
                         let state = &mut app.state;
                         state.advanced = mask & 1 != 0;
                         state.show_memory = mask & 2 != 0;
@@ -502,7 +506,7 @@ mod tests {
                             let input = egui::RawInput {
                                 screen_rect: Some(egui::Rect::from_min_size(
                                     egui::Pos2::ZERO,
-                                    egui::vec2(854.0, 480.0),
+                                    egui::vec2(854.0 + extra, 480.0),
                                 )),
                                 time: Some(frame as f64),
                                 ..Default::default()
@@ -522,7 +526,7 @@ mod tests {
                                 && card.corner_radius == egui::CornerRadius::same(8)
                             {
                                 assert!(
-                                    card.rect.right() <= clipped.clip_rect.right() + 0.5,
+                                    card.rect.right() <= clipped.clip_rect.right() - 0.5,
                                     "{preset} {mode:?} {mask} {:?}",
                                     card.rect
                                 );
