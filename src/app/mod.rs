@@ -369,6 +369,7 @@ impl VnmApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::machine::MicroOp;
     use crate::program::Program;
     use std::time::Duration;
 
@@ -547,6 +548,11 @@ mod tests {
                                 "{preset} {mask} {:?}",
                                 text.galley.text()
                             );
+
+                            // The label of a micro step in a button too narrow for it.
+                            let label = text.galley.text();
+                            let broken = MicroOp::ALL.iter().any(|op| op.info().0 == label) && text.galley.rows.len() > 1;
+                            assert!(!broken, "{preset} {mask} {label}");
 
                             if clipped.clip_rect.contains_rect(bounds) {
                                 rows.push(text.galley.text().to_string());

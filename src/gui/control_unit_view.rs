@@ -1,9 +1,12 @@
 use egui::{
-    Align2, Button, Color32, CornerRadius, FontId, Key, KeyboardShortcut, Modifiers, Painter, Pos2, Rect, Sense, Stroke,
+    Align2, Button, Color32, CornerRadius, FontId, Key, KeyboardShortcut, Modifiers, Painter, Rect, Sense, Stroke,
     StrokeKind, TextWrapMode, Ui, pos2, vec2,
 };
 
-use super::{action, hand_ops, listing, radix_drag, text_field, theme, wire};
+use super::{
+    BUTTON_HEIGHT, CARD_MARGIN as MARGIN, REGISTER_HEIGHT, action, button_width, hand_ops, listing, micro_button,
+    radix_drag, register, text_field, theme, tight_buttons, wire,
+};
 use crate::machine::{Definition, Format, Machine, MicroOp, Opcode};
 
 const MICRO_STEP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F11);
@@ -48,11 +51,8 @@ const COUNTS: [MicroOp; 4] = [
 ];
 const ENDS: [MicroOp; 2] = [MicroOp::McZero, MicroOp::Stop];
 
-const MARGIN: f32 = 11.0; // the card's own, with its edge
 const WIDEST: f32 = 440.0; // in a wider card the registers would drift apart
 const REGISTERS_TOP: f32 = 39.0;
-const REGISTER_HEIGHT: f32 = 26.0;
-const BUTTON_HEIGHT: f32 = 22.0;
 const BUTTON_PITCH: f32 = 24.0;
 const STEP_HEIGHT: f32 = 18.0;
 
@@ -240,24 +240,10 @@ fn diagram(ui: &mut Ui, machine: &mut Machine, card: Rect, ports: Ports, around:
     }
 
     let mut address_of_next = machine.cpu.pc as i32;
-    let field = ui.scope(|ui| {
-        let style = ui.style_mut();
-        style.override_font_id = Some(digits);
-        style.spacing.button_padding.x = 0.0;
-        style.visuals.widgets.inactive.weak_bg_fill = address.bar_fill;
-        style.visuals.widgets.inactive.fg_stroke.color = address.bar_text;
-        style.visuals.widgets.inactive.bg_stroke = if jumped || counted {
-            Stroke::new(2.0, address.active)
-        } else {
-            Stroke::new(1.0, address.bar_stroke)
-        };
+    let last_cell = format.cells() as i32 - 1;
+    let field = radix_drag(&mut address_of_next, format, format.operand_digits).range(0..=last_cell);
 
-        let last_cell = format.cells() as i32 - 1;
-        ui.put(pc, radix_drag(&mut address_of_next, format, format.operand_digits).range(0..=last_cell))
-    });
-
-    if field
-        .inner
+    if register(ui, pc, digits, address, jumped || counted, field)
         .on_hover_text("The program counter: the address of the next instruction; drag or double-click to change it")
         .changed()
     {
@@ -335,31 +321,6 @@ fn diagram(ui: &mut Ui, machine: &mut Machine, card: Rect, ports: Ports, around:
     }
 
     message
-}
-
-// Closer together than elsewhere: there are many.
-fn tight_buttons(ui: &mut Ui) {
-    let style = ui.style_mut();
-    style.spacing.button_padding = vec2(5.0, 2.0);
-    style.spacing.item_spacing.x = 5.0;
-    style.wrap_mode = Some(TextWrapMode::Extend);
-}
-
-fn button_width(ui: &Ui, op: MicroOp) -> f32 {
-    let font = egui::TextStyle::Button.resolve(ui.style());
-    let galley = ui.painter().layout_no_wrap(op.info().0.to_string(), font, Color32::WHITE);
-
-    (galley.size().x + 2.0 * ui.spacing().button_padding.x).ceil()
-}
-
-fn micro_button(ui: &mut Ui, op: MicroOp, at: Pos2, align: Align2) -> Option<MicroOp> {
-    let (label, hint) = op.info();
-    let rect = align.anchor_size(at, vec2(button_width(ui, op), BUTTON_HEIGHT));
-
-    ui.put(rect, Button::new(label))
-        .on_hover_text(hint)
-        .clicked()
-        .then_some(op)
 }
 
 // The fetch beside the instruction, with the next step marked like the next cell in the memory.
@@ -523,21 +484,9 @@ fn record(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{nothing_overlaps, sets};
     use super::*;
-    use crate::machine::InstructionSet;
-
-    // Every machine's set, and one with more digits than a small card has room for.
-    fn sets() -> Vec<InstructionSet> {
-        let mut long = InstructionSet::johnny();
-        long.definitions.retain(|definition| definition.code < 16);
-        long.format.radix = 2;
-        long.format.code_digits = 4;
-        long.format.operand_digits = 12;
-        long.format.codes = None;
-        long.format.cells = None;
-
-        InstructionSet::presets().into_iter().chain([long]).collect()
-    }
+    use egui::Pos2;
 
     // What the card draws, in the window of the smallest size, of the usual one and a wide one.
     #[test]
@@ -555,57 +504,17 @@ mod tests {
                 for step in 0..8 {
                     machine.recording = (step >= 4).then(|| vec![MicroOp::PcInc; step]);
 
-                    let input = egui::RawInput { screen_rect: Some(card), ..Default::default() };
-                    let mut output = ctx.run_ui(input, |ui| {
-                        ui.scope_builder(egui::UiBuilder::new().max_rect(card.shrink(MARGIN)), |ui| {
-                            show(ui, &mut machine, card);
-                        });
-                    });
-                    output.textures_delta.clear();
-
-                    let texts: Vec<(&str, Rect)> = output
-                        .shapes
-                        .iter()
-                        .filter_map(|clipped| match &clipped.shape {
-                            egui::Shape::Text(text) if !text.galley.text().is_empty() => {
-                                Some((text.galley.text(), text.visual_bounding_rect()))
-                            }
-                            _ => None,
-                        })
-                        .collect();
-
-                    // The buttons and fields, then what is not to touch them: the way in.
-                    let boxes: Vec<Rect> = output
-                        .shapes
-                        .iter()
-                        .filter_map(|clipped| match &clipped.shape {
-                            egui::Shape::Rect(shape) if shape.corner_radius != CornerRadius::ZERO => Some(shape.rect),
-                            _ => None,
-                        })
-                        .filter(|rect| rect.height() < 30.0)
-                        .collect();
                     let feed = ports(card, set.format).feed;
 
-                    assert!(boxes.len() > 10, "{} {width}", set.name);
-
-                    for (index, rect) in boxes.iter().enumerate() {
-                        assert!(card.contains_rect(*rect), "{} {width}: {rect:?}", set.name);
-                        assert!(rect.left() >= feed + 3.0, "{} {width}: {rect:?} on the way in", set.name);
-
-                        for beside in &boxes[index + 1..] {
-                            // The text field draws its fill and its edge.
-                            let same = (rect.center() - beside.center()).length() < 1.0;
-                            assert!(same || !rect.shrink(0.5).intersects(*beside), "{} {width}: {rect:?} {beside:?}", set.name);
-                        }
-                    }
-
-                    for (index, (name, rect)) in texts.iter().enumerate() {
-                        assert!(card.contains_rect(*rect), "{} {width}: {name} {rect:?}", set.name);
-
-                        for (other, beside) in &texts[index + 1..] {
-                            assert!(!rect.intersects(*beside), "{} {width}: {name} over {other}", set.name);
-                        }
-                    }
+                    nothing_overlaps(
+                        &ctx,
+                        &format!("{} {width}", set.name),
+                        card,
+                        |rect| rect.left() >= feed + 3.0,
+                        |ui| {
+                            show(ui, &mut machine, card);
+                        },
+                    );
 
                     machine.micro_step();
                 }

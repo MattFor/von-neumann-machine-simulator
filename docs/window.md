@@ -67,7 +67,9 @@ The keys work on the Machine and Assembly tabs, the zoom everywhere.
   button, most of them on the arrow they send a value along, so the machine can be driven by
   hand, and **Record** turns the buttons pressed into a new instruction. **Set entry** makes
   the program counter the address **Reset** starts from.
-- **ALU** (advanced view): the accumulator, whether it is zero, and the arithmetic.
+- **ALU** (advanced view): the accumulator (ACC). The arithmetic sits on the way a number
+  takes from the data bus into it, and beside it are the other micro steps. The lamp in
+  the corner tells whether the accumulator is zero.
 - **Instruction Set**: rename instructions, change their codes or add custom
   aliases, and save the set as JSON or as Johnny's `.mc` microcode. An instruction
   set to `Custom` has its micro steps edited right there, and so does the fetch. The button

@@ -118,16 +118,7 @@ fn cards(ui: &mut Ui, state: &mut AppState) {
         address_bus_view::show(ui, rect, &mut state.machine, memory, control_unit);
     }
 
-    // The accumulator's transfers go to the ALU card, or to the registers that show it.
-    data_bus_view::show(
-        ui,
-        data_bus,
-        &mut state.machine,
-        memory,
-        control_unit,
-        alu.or(registers),
-        advanced,
-    );
+    data_bus_view::show(ui, data_bus, &mut state.machine, cards, advanced);
 
     if let Some(rect) = memory {
         panel(ui, rect, |ui| {
@@ -154,8 +145,8 @@ fn cards(ui: &mut Ui, state: &mut AppState) {
     }
 
     if let Some(rect) = alu {
-        scrolling(ui, rect, "alu_scroll", |ui| {
-            alu_view::show(ui, &mut state.machine);
+        panel(ui, rect, |ui| {
+            alu_view::show(ui, &mut state.machine, rect);
         });
     }
 }
@@ -170,7 +161,7 @@ pub fn layout(
     gap: f32,
     address_bus: bool,
 ) -> (Option<Rect>, [Option<Rect>; 4], Rect) {
-    let weights = [1.4, 0.8, 1.25, 0.75];
+    let weights = [1.4, 0.77, 1.25, 0.78];
     let cards_top = if address_bus {
         (area.top() + address_bus_view::HEIGHT).min(area.bottom())
     } else {
@@ -274,7 +265,7 @@ mod tests {
                         }
                     }
 
-                    let data_arrows = data_bus_view::transfers(data_bus, memory, control_unit, acc, format);
+                    let data_arrows = data_bus_view::transfers(data_bus, cards, format);
 
                     assert_eq!(
                         data_arrows.len(),

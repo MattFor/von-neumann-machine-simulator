@@ -1,6 +1,6 @@
 use egui::{Align2, Button, FontId, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 
-use super::{control_unit_view, theme, wire, word_drag};
+use super::{alu_view, control_unit_view, theme, wire, word_drag};
 use crate::machine::{Format, Machine, MicroOp};
 
 const TRANSFER_HEIGHT: f32 = 42.0;
@@ -9,14 +9,12 @@ const ARROW_PITCH: f32 = 90.0; // room for a button label
 
 pub const HEIGHT: f32 = TRANSFER_HEIGHT + BUS_HEIGHT;
 
-// Each transfer sits on an arrow right under the card it reaches: memory's under `memory`,
-// `db->ins` under `control_unit`, where its way into the instruction register starts, and
-// accumulator's under `acc`. All are this frame's card rectangles, None when hidden.
+// Each transfer sits on an arrow right under the card it reaches: the memory's, `db->ins` where
+// its way into the instruction register starts, and the accumulator's where the ALU draws the rest
+// of their ways, or under the registers when it is hidden. `cards` are this frame's, as laid out.
 pub fn transfers(
     rect: Rect,
-    memory: Option<Rect>,
-    control_unit: Option<Rect>,
-    acc: Option<Rect>,
+    [memory, registers, control_unit, alu]: [Option<Rect>; 4],
     format: Format,
 ) -> Vec<(MicroOp, Rect)> {
     let top = rect.top() + TRANSFER_HEIGHT / 2.0;
@@ -24,7 +22,7 @@ pub fn transfers(
 
     for (card, ops) in [
         (memory, &[MicroOp::RamToDb, MicroOp::DbToRam][..]),
-        (acc, &[MicroOp::AccToDb, MicroOp::DbToAcc][..]),
+        (registers.filter(|_| alu.is_none()), &[MicroOp::DbToAcc, MicroOp::AccToDb][..]),
     ] {
         let Some(card) = card else {
             continue;
@@ -40,14 +38,25 @@ pub fn transfers(
         }
     }
 
+    let mut under = |op, x: f32, room: f32| {
+        let width = room.min(control_unit_view::TRANSFER_WIDTH);
+
+        cells.push((op, Rect::from_center_size(pos2(x, top), vec2(width, TRANSFER_HEIGHT))));
+    };
+
     if let Some(card) = control_unit {
         let x = control_unit_view::ports(card, format).feed;
-        let width = (2.0 * (x - card.left())).min(control_unit_view::TRANSFER_WIDTH);
 
-        cells.push((
-            MicroOp::DbToIns,
-            Rect::from_center_size(pos2(x, top), vec2(width, TRANSFER_HEIGHT)),
-        ));
+        under(MicroOp::DbToIns, x, 2.0 * (x - card.left()));
+    }
+
+    if let Some(card) = alu {
+        let ports = alu_view::ports(card);
+        let edges = (ports.feed - card.left()).min(card.right() - ports.out);
+        let room = (2.0 * edges).min(ports.out - ports.feed);
+
+        under(MicroOp::DbToAcc, ports.feed, room);
+        under(MicroOp::AccToDb, ports.out, room);
     }
 
     cells
@@ -58,16 +67,20 @@ pub fn show(
     ui: &mut Ui,
     rect: Rect,
     machine: &mut Machine,
-    memory: Option<Rect>,
-    control_unit: Option<Rect>,
-    acc: Option<Rect>,
+    cards: [Option<Rect>; 4],
     by_hand: bool,
 ) {
     let colors = theme::data_bus(ui.visuals().dark_mode);
 
-    for (op, cell) in transfers(rect, memory, control_unit, acc, machine.instruction_set.format) {
+    let [.., alu] = cards;
+
+    for (op, cell) in transfers(rect, cards, machine.instruction_set.format) {
         let onto_bus = matches!(op, MicroOp::RamToDb | MicroOp::AccToDb);
-        let arrow_color = if machine.last_op == Some(op) {
+        // The arithmetic takes its operand up the way of db->acc.
+        let arithmetic = op == MicroOp::DbToAcc
+            && alu.is_some()
+            && machine.last_op.is_some_and(|last| alu_view::ARITHMETIC.contains(&last));
+        let arrow_color = if machine.last_op == Some(op) || arithmetic {
             colors.active
         } else {
             colors.arrow
@@ -79,8 +92,9 @@ pub fn show(
             (cell.center_bottom(), cell.center_top())
         };
 
-        // The control unit draws the rest of the way in, and the arrow head at its end.
-        wire::draw(ui.painter(), &[from, to], arrow_color, op != MicroOp::DbToIns);
+        // The control unit and the ALU draw the rest of the way in, and the arrow head at its end.
+        let goes_on = op == MicroOp::DbToIns || op == MicroOp::DbToAcc && alu.is_some();
+        wire::draw(ui.painter(), &[from, to], arrow_color, !goes_on);
 
         if by_hand && transfer_button(ui, cell, op) {
             machine.manual(op);
@@ -154,7 +168,7 @@ pub(super) fn transfer_button(ui: &mut Ui, cell: Rect, op: MicroOp) -> bool {
     let button = Rect::from_center_size(cell.center(), vec2(cell.width() - 4.0, 22.0));
 
     ui.scope(|ui| {
-        ui.spacing_mut().button_padding.x = 5.0;
+        ui.spacing_mut().button_padding.x = 1.0;
         ui.put(button, Button::new(label)).on_hover_text(hint).clicked()
     })
     .inner

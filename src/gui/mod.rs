@@ -15,9 +15,13 @@ mod wire;
 
 use std::ops::RangeInclusive;
 
-use egui::{Button, KeyboardShortcut, Response, Stroke, StrokeKind, TextEdit, Ui, vec2};
+use egui::{
+    Align2, Button, Color32, DragValue, FontId, KeyboardShortcut, Pos2, Rect, Response, Stroke, StrokeKind, TextEdit,
+    TextWrapMode, Ui, vec2,
+};
 
-use crate::machine::{DataEncoding, Format, InstructionSet, Machine, MicroOp};
+use crate::machine::{DataEncoding, Format, InstructionSet, MicroOp};
+use theme::BusColors;
 
 // A button that also fires on its keyboard shortcut.
 pub fn action(
@@ -120,17 +124,57 @@ pub fn hand_ops(set: &InstructionSet, ops: &[MicroOp]) -> Vec<MicroOp> {
         .collect()
 }
 
-// Buttons that fire micro steps by hand.
-pub fn micro_buttons(ui: &mut Ui, machine: &mut Machine, ops: &[MicroOp]) {
-    ui.horizontal_wrapped(|ui| {
-        for op in hand_ops(&machine.instruction_set, ops) {
-            let (label, hint) = op.info();
+// Drawn cards: their margin with the edge, and the height of a button and of a register.
+const CARD_MARGIN: f32 = 11.0;
+const BUTTON_HEIGHT: f32 = 22.0;
+const REGISTER_HEIGHT: f32 = 26.0;
 
-            if ui.button(label).on_hover_text(hint).clicked() {
-                machine.manual(op);
-            }
-        }
-    });
+// Closer together than elsewhere: there are many.
+fn tight_buttons(ui: &mut Ui) {
+    let style = ui.style_mut();
+    style.spacing.button_padding = vec2(5.0, 2.0);
+    style.spacing.item_spacing.x = 5.0;
+    style.wrap_mode = Some(TextWrapMode::Extend);
+}
+
+fn button_width(ui: &Ui, op: MicroOp) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let galley = ui.painter().layout_no_wrap(op.info().0.to_string(), font, Color32::WHITE);
+
+    (galley.size().x + 2.0 * ui.spacing().button_padding.x).ceil()
+}
+
+fn micro_button(ui: &mut Ui, op: MicroOp, at: Pos2, align: Align2) -> Option<MicroOp> {
+    micro_key(ui, op, align.anchor_size(at, vec2(button_width(ui, op), BUTTON_HEIGHT)))
+}
+
+// A button that fires a micro step by hand, as large as the rectangle.
+fn micro_key(ui: &mut Ui, op: MicroOp, rect: Rect) -> Option<MicroOp> {
+    let (label, hint) = op.info();
+
+    ui.put(rect, Button::new(label))
+        .on_hover_text(hint)
+        .clicked()
+        .then_some(op)
+}
+
+// A register drawn in the colours of the bus it works with, lit when a micro step changed it.
+fn register(ui: &mut Ui, rect: Rect, font: FontId, colors: BusColors, lit: bool, field: DragValue) -> Response {
+    ui.scope(|ui| {
+        let style = ui.style_mut();
+        style.override_font_id = Some(font);
+        style.spacing.button_padding.x = 0.0;
+        style.visuals.widgets.inactive.weak_bg_fill = colors.bar_fill;
+        style.visuals.widgets.inactive.fg_stroke.color = colors.bar_text;
+        style.visuals.widgets.inactive.bg_stroke = if lit {
+            Stroke::new(2.0, colors.active)
+        } else {
+            Stroke::new(1.0, colors.bar_stroke)
+        };
+
+        ui.put(rect, field)
+    })
+    .inner
 }
 
 // A number field that shows and reads the radix of the format, padded to `width` digits.
@@ -165,6 +209,77 @@ pub fn listing(steps: &[MicroOp]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::CornerRadius;
+
+    // Every machine's set, and one with more digits than a small card has room for.
+    pub fn sets() -> Vec<InstructionSet> {
+        let mut long = InstructionSet::johnny();
+        long.definitions.retain(|definition| definition.code < 16);
+        long.format.radix = 2;
+        long.format.code_digits = 4;
+        long.format.operand_digits = 12;
+        long.format.codes = None;
+        long.format.cells = None;
+
+        InstructionSet::presets().into_iter().chain([long]).collect()
+    }
+
+    // What a card draws stays in it, and no button, field or text lies over another. `clear` tells
+    // whether a button or field keeps off the wires.
+    pub fn nothing_overlaps(
+        ctx: &egui::Context,
+        name: &str,
+        card: Rect,
+        clear: impl Fn(Rect) -> bool,
+        show: impl FnOnce(&mut Ui),
+    ) {
+        let input = egui::RawInput { screen_rect: Some(card), ..Default::default() };
+        let mut show = Some(show);
+        let mut output = ctx.run_ui(input, |ui| {
+            if let Some(show) = show.take() {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(card.shrink(CARD_MARGIN)), show);
+            }
+        });
+        output.textures_delta.clear();
+
+        let shapes = || output.shapes.iter().map(|clipped| &clipped.shape);
+        let texts: Vec<(&str, Rect)> = shapes()
+            .filter_map(|shape| match shape {
+                egui::Shape::Text(text) if !text.galley.text().is_empty() => {
+                    Some((text.galley.text(), text.visual_bounding_rect()))
+                }
+                _ => None,
+            })
+            .collect();
+        let boxes: Vec<Rect> = shapes()
+            .filter_map(|shape| match shape {
+                egui::Shape::Rect(shape) if shape.corner_radius != CornerRadius::ZERO => Some(shape.rect),
+                _ => None,
+            })
+            .filter(|rect| rect.height() < 30.0)
+            .collect();
+
+        assert!(boxes.len() > 8, "{name}");
+
+        for (index, rect) in boxes.iter().enumerate() {
+            assert!(card.contains_rect(*rect) && clear(*rect), "{name}: {rect:?}");
+
+            for beside in &boxes[index + 1..] {
+                // A field draws its fill and its edge.
+                let same = (rect.center() - beside.center()).length() < 1.0;
+                assert!(same || !rect.shrink(0.5).intersects(*beside), "{name}: {rect:?} {beside:?}");
+            }
+        }
+
+        for (index, (text, rect)) in texts.iter().enumerate() {
+            assert!(card.contains_rect(*rect), "{name}: {text} {rect:?}");
+
+            for (other, beside) in &texts[index + 1..] {
+                assert!(!rect.intersects(*beside), "{name}: {text} over {other}");
+            }
+        }
+    }
+
 
     #[test]
     fn every_micro_step_of_the_loaded_set_has_one_button_and_the_others_none() {

@@ -279,7 +279,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
                 ("Above the bottom bar", "The transfers of the data bus, on its arrows."),
                 ("Control Unit card", "The rest of an instruction's way, on its arrows, and what \
                                        moves the program counter under it."),
-                ("ALU card", "The arithmetic."),
+                ("ALU card", "The arithmetic, on the way from the data bus into the accumulator \
+                              (ACC), and beside it the other micro steps."),
             ]),
             Text("Steps only some machines use, like CARDIAC's `shift` or SAP-1's `cf:ins->pc`, \
                   get their button when the loaded instruction set has them."),
@@ -287,7 +288,7 @@ const GUIDE: [(&str, &[Section]); 5] = [
             Text("The number on the address bus (top) and on the data bus (bottom) put a value on \
                   either bus directly. Like the accumulator in the ALU card, the data bus takes a \
                   whole word in the machine's radix, so on MARIE `FFFF` is -1."),
-            Text("The ALU card also says whether the accumulator is zero, which is what `TST`, \
+            Text("The lamp in the ALU card says whether the accumulator is zero, which is what `TST`, \
                   `JZ` and the `=0:` steps look at."),
         ]),
         ("Custom instructions", &[
@@ -379,7 +380,7 @@ const GUIDE: [(&str, &[Section]); 5] = [
                                                  *Instruction Set* tab"),
                 ("FETCH in the microcode", "The Fetch row on the *Instruction Set* tab"),
                 ("Bonsai mode", "Bonsai in the list of machines"),
-                ("=0? lamp", "\"= 0\" next to the accumulator"),
+                ("=0? lamp", "\"= 0\" at the top of the ALU card"),
             ]),
             Text("These are extra: the *Assembly* tab, exercises, the trace, *Restart*, \
                   breakpoints, *Back*, the console with `IN` and `OUT`, `MUL`, `DIV` and `JZ`."),
