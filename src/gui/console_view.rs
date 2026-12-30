@@ -1,6 +1,6 @@
 use std::f64::consts::TAU;
 
-use egui::{Rect, Stroke, StrokeKind, Ui};
+use egui::{Rect, RichText, Stroke, StrokeKind, Ui};
 
 use super::{settle, text_field};
 use crate::machine::{Format, InstructionSet, Machine};
@@ -31,6 +31,21 @@ fn read(set: &InstructionSet, input: &str) -> Result<Vec<i32>, Refused> {
         None => Ok(values),
     }
 }
+
+// The numbers IN has yet to read, of a long queue the first ones.
+fn queue_text(machine: &Machine) -> String {
+    const SHOWN: usize = 50;
+
+    let queued = machine.queued();
+    let more = queued.len().saturating_sub(SHOWN);
+    let numbers: Vec<String> = queued.take(SHOWN).map(|value| value.to_string()).collect();
+    let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
+
+    format!("Queued: {}{rest}", numbers.join(" "))
+}
+
+// Room for the button after the queue, which a long one would push out of sight.
+const DISCARD_WIDTH: f32 = 80.0;
 
 // Seconds the edge of the field takes to light up and fade, and how often it does.
 const PULSE: f64 = 0.6;
@@ -151,6 +166,26 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
             _ => {}
         }
 
+        // Sent ahead, they left the field and nothing said that they wait there.
+        if machine.queued().len() > 0 {
+            let room = (ui.available_width() - DISCARD_WIDTH).max(0.0);
+
+            ui.scope(|ui| {
+                ui.set_max_width(room);
+                ui.add(egui::Label::new(RichText::new(queue_text(machine)).weak()).truncate())
+                    .on_hover_text("IN reads these numbers next, from the left");
+            });
+
+            if ui
+                .button("Discard")
+                .on_hover_text("Take back all the queued numbers, to send others")
+                .clicked()
+            {
+                machine.discard_queued();
+                field.request_focus();
+            }
+        }
+
         ui.data_mut(|data| data.insert_temp(id, input));
     });
 
@@ -180,6 +215,77 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // What a finished run left unread is not for the next one, so it is not shown as queued.
+    #[test]
+    fn the_queue_shows_what_in_reads_next() {
+        let mut machine = Machine::new();
+
+        for value in [5, -7] {
+            machine.push_input(value);
+        }
+
+        assert_eq!(queue_text(&machine), "Queued: 5 -7");
+
+        machine.halted = true;
+        assert_eq!(machine.queued().len(), 0);
+
+        machine.push_input(9);
+        assert_eq!(queue_text(&machine), "Queued: 9");
+
+        for _ in 0..60 {
+            machine.push_input(1);
+        }
+
+        assert!(queue_text(&machine).ends_with(" 1 and 11 more"));
+    }
+
+    // Also with a queue far too long for the window.
+    #[test]
+    fn a_wrong_number_can_be_taken_back() {
+        let ctx = egui::Context::default();
+        let mut machine = Machine::new();
+
+        for _ in 0..200 {
+            machine.push_input(12345);
+        }
+
+        let frame = |machine: &mut Machine, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(854.0, 200.0))),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| show(ui, machine));
+            output.textures_delta.clear();
+
+            output.shapes.iter().find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == "Discard" => {
+                    Some(text.visual_bounding_rect())
+                }
+                _ => None,
+            })
+        };
+
+        let button = frame(&mut machine, vec![]).expect("the button");
+        assert!(button.right() < 854.0, "{button}");
+
+        for pressed in [true, false] {
+            let pos = button.center();
+            let click = egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+
+            frame(&mut machine, vec![egui::Event::PointerMoved(pos), click]);
+        }
+
+        assert_eq!(machine.queued().len(), 0);
+        assert_eq!(frame(&mut machine, vec![]), None);
+        assert!(ctx.memory(|memory| memory.focused().is_some()), "the field takes the next ones");
+    }
 
     #[test]
     fn typed_input_is_read_in_the_machines_encoding() {

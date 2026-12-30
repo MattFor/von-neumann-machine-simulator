@@ -484,10 +484,24 @@ impl Machine {
         Some(value)
     }
 
+    // What IN reads next, first to last. After a halt only what was sent since: the rest is not for
+    // the next run.
+    pub fn queued(&self) -> impl ExactSizeIterator<Item = i32> {
+        let left = if self.halted { self.input.len().saturating_sub(self.sent_ahead) } else { 0 };
+
+        self.input.iter().skip(left).copied()
+    }
+
     pub fn push_input(&mut self, value: i32) {
         self.input.push_back(value);
         self.sent_ahead += usize::from(self.halted);
         self.waiting = false;
+    }
+
+    // What IN has read stays read, and Back still returns it.
+    pub fn discard_queued(&mut self) {
+        self.input.clear();
+        self.sent_ahead = 0;
     }
 
     // Not clamp(), which panics on a format whose minimum is above its maximum.
