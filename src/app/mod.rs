@@ -2,6 +2,7 @@ pub mod controls;
 pub mod debug_mode;
 pub mod exercise_mode;
 pub mod gui_state;
+pub mod history;
 pub mod instruction_mode;
 pub mod machine_mode;
 pub mod source;
@@ -23,6 +24,9 @@ pub const MIN_SIZE: egui::Vec2 = egui::vec2(854.0, 480.0);
 
 // The room machine_bar needs with the longest machine name.
 const MACHINE_BAR: f32 = 310.0;
+
+// Room for the button after a message, which a long one would push out of sight.
+const UNDO_WIDTH: f32 = 60.0;
 
 const CUSTOM: (&str, &str) = (
     "Custom",
@@ -50,6 +54,8 @@ pub struct VnmApp {
     zoom_limit: f32,
     #[cfg(not(target_arch = "wasm32"))]
     window: window::WindowSize,
+    // The field typed into, as of the last frame.
+    focused: Option<egui::Id>,
 }
 
 impl VnmApp {
@@ -105,6 +111,7 @@ impl VnmApp {
             zoom_limit: controls::MAX_ZOOM,
             #[cfg(not(target_arch = "wasm32"))]
             window: window::WindowSize::default(),
+            focused: None,
         }
     }
 }
@@ -324,7 +331,27 @@ impl VnmApp {
                         text = text.color(ui.visuals().error_fg_color);
                     }
 
-                    ui.add(egui::Label::new(text).truncate());
+                    let undoes = self.state.offers_undo().map(str::to_string);
+                    let button = if undoes.is_some() { UNDO_WIDTH } else { 0.0 };
+                    let room = (ui.available_width() - button).max(0.0);
+
+                    ui.scope(|ui| {
+                        ui.set_max_width(room);
+                        ui.add(egui::Label::new(text).truncate());
+                    });
+
+                    if let Some(what) = undoes {
+                        let keys = ui.ctx().format_shortcut(&controls::UNDO);
+
+                        if ui
+                            .small_button("Undo")
+                            .on_hover_text(format!("Undo {what} ({keys})"))
+                            .clicked()
+                        {
+                            self.state.undo();
+                        }
+                    }
+
                     ui.separator();
                 }
 
@@ -378,6 +405,12 @@ impl VnmApp {
 
         self.state.show_console_when_asked();
 
+        // Each field and each drag is a change of its own to undo.
+        let focused = ui.ctx().memory(|memory| memory.focused());
+        let typing = focused.is_some() && focused == self.focused;
+        self.focused = focused;
+        self.state.note_edits(!typing && !ui.ctx().egui_is_using_pointer());
+
         // A toggle drawn after the panels it moves would leave them a frame behind, so the
         // pass is run again from the new state before anything is shown.
         if self.state.layout() != layout {
@@ -392,6 +425,101 @@ mod tests {
     use crate::machine::MicroOp;
     use crate::program::Program;
     use std::time::Duration;
+
+    // The keys on the program and in a field, which has its own undo, then the button.
+    #[test]
+    fn undo_keys_leave_the_program_alone_while_someone_types() {
+        let ctx = egui::Context::default();
+        let mut app = VnmApp::with(AppState::new(), 1.0);
+        app.state.restore(None, Some(3));
+
+        let first = app.state.machine.read(0);
+        let field = egui::Id::unique("a field");
+        let mut text = String::new();
+
+        let mut frame = |app: &mut VnmApp, typing: bool, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, MIN_SIZE)),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                app.draw(ui);
+
+                if typing {
+                    ui.put(
+                        egui::Rect::from_min_size(egui::pos2(300.0, 300.0), egui::vec2(50.0, 20.0)),
+                        egui::TextEdit::singleline(&mut text).id(field),
+                    )
+                    .request_focus();
+                }
+            });
+            output.textures_delta.clear();
+
+            output.shapes.iter().find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == "Undo" => {
+                    Some(text.visual_bounding_rect())
+                }
+                _ => None,
+            })
+        };
+        let key = |key, modifiers| {
+            vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }]
+        };
+        let ctrl = egui::Modifiers::COMMAND;
+
+        assert_eq!(frame(&mut app, false, vec![]), None);
+        app.state.clear();
+
+        for _ in 0..3 {
+            frame(&mut app, true, vec![]);
+        }
+
+        frame(&mut app, true, key(egui::Key::Z, ctrl));
+        assert_eq!(app.state.machine.read(0), 0);
+
+        // The field gone, its focus goes with it.
+        for _ in 0..3 {
+            frame(&mut app, false, vec![]);
+        }
+
+        for (pressed, modifiers, word) in [
+            (egui::Key::Z, ctrl, first),
+            (egui::Key::Z, ctrl.plus(egui::Modifiers::SHIFT), 0),
+            (egui::Key::Z, ctrl, first),
+            (egui::Key::Y, ctrl, 0),
+        ] {
+            frame(&mut app, false, key(pressed, modifiers));
+            assert_eq!(app.state.machine.read(0), word, "{pressed:?} {modifiers:?}");
+        }
+
+        // Beside a message too long for the window.
+        app.state.undo();
+        app.state.status_message = "x".repeat(500);
+        let long = app.state.status_message.clone();
+        app.state.replace("clearing".to_string(), true, |state| {
+            state.machine.clear();
+            state.status_message = long;
+        });
+
+        let button = frame(&mut app, false, vec![]).expect("the button");
+        assert!(button.right() < MIN_SIZE.x && button.bottom() < MIN_SIZE.y, "{button}");
+
+        for pressed in [true, false] {
+            let pos = button.center();
+            let click = egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+
+            frame(&mut app, false, vec![egui::Event::PointerMoved(pos), click]);
+        }
+
+        assert_eq!(app.state.machine.read(0), first);
+        assert_eq!(app.state.status_message, "Undid clearing");
+    }
 
     // The repaint each frame asks for, over a few frames of no input a second apart, so that
     // egui's own animations end. The run's clock moves on one 60 Hz frame a frame, however long

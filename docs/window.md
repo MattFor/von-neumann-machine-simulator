@@ -17,6 +17,7 @@ on and off and sets the zoom and the theme.
 | `F10`        | Step                                          |
 | `F9`         | Back: undo the last step                      |
 | `F11`        | Micro step (control unit visible)             |
+| `Ctrl+Z`     | Undo a change to the program, `Ctrl+Y` redo   |
 | `Ctrl+Enter` | Assemble the text on the Assembly tab         |
 | `Ctrl+R`     | Reset the CPU, the memory stays as it is      |
 | `Ctrl+O`     | Open a program                                |
@@ -54,6 +55,12 @@ where the screen has no room for more.
   program, Reset, Clear and editing a memory cell by hand forget the steps before, so
   Back has nothing to undo after them. Each machine keeps its own steps, so switching
   machines loses none.
+- **Undo**: `Ctrl+Z` takes back changes made by hand, up to 100 of them on each machine: an
+  edited cell, **Clear**, a program loaded over another one, or a text put into the memory. The
+  program comes back with its text and breakpoints, ready to start. After **Clear** or a load the
+  status bar has an **Undo** button too. In a text or number field the keys undo the typing
+  there. The steps of a run are for **Back**. Changes to the instruction set, and the program
+  counter or accumulator set by hand, can't be undone. Closing the app forgets the changes.
 - **Registers**: the ones the last step changed are highlighted. A machine with flags,
   like SAP-1, also shows its carry (`CF`) and zero (`ZF`) flags. Hover over a number to read
   it in decimal, hex and binary. Under **Next** stands what the next instruction will do,

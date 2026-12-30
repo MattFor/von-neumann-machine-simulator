@@ -1,3 +1,4 @@
+use super::history::History;
 use super::source::Source;
 use crate::assembler::{as_read, assemble_lines};
 use crate::debugger::debug::Debug as DebugState;
@@ -112,6 +113,14 @@ impl Exercises {
     }
 }
 
+// The program as it was loaded or typed, with its set and the text someone wrote.
+pub(super) fn kept(machine: &Machine, name: &Option<String>, source: &Source) -> Program {
+    Program {
+        source: source.own().map(str::to_string),
+        ..Program::from_original(name.clone().unwrap_or_default(), machine)
+    }
+}
+
 fn is_example(preset: usize, machine: &Machine, source: &Source) -> bool {
     let program = Program::from_original(String::new(), machine);
 
@@ -151,6 +160,9 @@ pub struct AppState {
     // The machines of the other presets with their program names and texts.
     pub others: Vec<(usize, Machine, Option<String>, Source)>,
 
+    // What Ctrl+Z takes back, by preset.
+    pub(super) histories: [History; PRESETS.len()],
+
     pub exercises: Exercises,
 
     // Off shows the simple view, on shows everything.
@@ -187,6 +199,7 @@ impl AppState {
             source: Source::default(),
             preset: 0,
             others: Vec::new(),
+            histories: Default::default(),
 
             exercises: Exercises::new(exercise::bundled()),
 
@@ -310,16 +323,24 @@ impl AppState {
             return false;
         }
 
-        // The same program with a line changed: its breakpoints stay.
-        let breakpoints = std::mem::take(&mut self.machine.breakpoints);
-        let ahead = self.machine.take_sent_ahead();
-        program.apply(&mut self.machine);
-        self.machine.breakpoints = breakpoints;
-        self.machine.input = ahead;
+        let what = "assembling the text".to_string();
+        self.replace(what, false, |state| state.put_memory(&program));
 
         self.status_message = "Assembled into the memory".to_string();
 
         true
+    }
+
+    // The same program with a line changed: its breakpoints stay.
+    pub(super) fn put_memory(&mut self, program: &Program) {
+        let breakpoints = std::mem::take(&mut self.machine.breakpoints);
+        let ahead = self.machine.take_sent_ahead();
+
+        program.apply(&mut self.machine);
+
+        self.running = false;
+        self.machine.breakpoints = breakpoints;
+        self.machine.input = ahead;
     }
 
     // Runs the program through every case of the picked exercise.
@@ -580,10 +601,13 @@ impl AppState {
         }
     }
 
-    // So that a machine nobody used yet has something to run.
+    // So that a machine nobody used yet has something to run. Not a change to undo.
     pub fn load_first_example(&mut self) {
         if let Some(example) = EXAMPLES.iter().find(|example| example.preset == self.preset) {
-            self.load(example.program());
+            let program = example.program();
+
+            self.status_message = format!("Loaded {}", program.name);
+            self.put(program);
         }
     }
 
@@ -615,11 +639,11 @@ impl AppState {
         }
 
         self.status_message = format!("Loaded {}", program.name);
-        self.put(program);
+        self.replace(format!("loading {}", program.name), true, |state| state.put(program));
     }
 
     // The program onto the loaded machine, whatever its set.
-    fn put(&mut self, program: Program) {
+    pub(super) fn put(&mut self, program: Program) {
         program.apply(&mut self.machine);
 
         self.running = false;
@@ -629,10 +653,6 @@ impl AppState {
 
     // The programs of every machine with their sets, for the next launch.
     pub fn saved_programs(&self) -> String {
-        let kept = |machine: &Machine, name: &Option<String>, source: &Source| Program {
-            source: source.own().map(str::to_string),
-            ..Program::from_original(name.clone().unwrap_or_default(), machine)
-        };
         let programs: Vec<(usize, Program)> = self
             .others
             .iter()
@@ -689,11 +709,15 @@ impl AppState {
     }
 
     pub fn clear(&mut self) {
+        self.status_message = "Memory cleared".to_string();
+        self.replace("clearing the memory".to_string(), true, Self::erase);
+    }
+
+    fn erase(&mut self) {
         self.running = false;
         self.machine.clear();
         self.source = Source::default();
         self.program_name = None;
-        self.status_message = "Memory cleared".to_string();
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -826,11 +850,14 @@ impl AppState {
 
                 if moved {
                     self.status_message += &format!(" on the {} machine", PRESETS[preset].0);
+                    self.reword_last();
                 }
             }
 
             Err(error) => {
                 let mas = has_extension(path, "mas");
+
+                self.status_message = format!("Could not load program: {error}");
 
                 // Text with mistakes opens on the Assembly tab, to be fixed there.
                 if (mas || has_extension(path, "asm"))
@@ -842,15 +869,19 @@ impl AppState {
                         self.switch(preset);
                     }
 
-                    self.clear();
-                    self.source = Source::typed(&text);
-                    self.program_name = path
+                    let name = path
                         .file_stem()
                         .map(|stem| stem.to_string_lossy().into_owned());
+                    let what = format!("opening {}", name.as_deref().unwrap_or("the file"));
+
+                    self.status_message = format!("Could not load program: {error}");
+                    self.replace(what, true, |state| {
+                        state.erase();
+                        state.source = Source::typed(&text);
+                        state.program_name = name;
+                    });
                     self.go(UiMode::Assembly);
                 }
-
-                self.status_message = format!("Could not load program: {error}");
             }
         }
     }

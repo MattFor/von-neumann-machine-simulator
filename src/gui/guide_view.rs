@@ -68,6 +68,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
                 ("*Reset* Ctrl+R", "Puts the registers and the console back to the start. The \
                                     memory stays as the program left it, as in Johnny."),
                 ("*Clear*", "Erases the memory."),
+                ("*Undo* Ctrl+Z", "Takes back an edited cell, *Clear*, a program loaded over another \
+                                    one, or a text put into the memory. Ctrl+Y redoes it."),
                 ("*Open* Ctrl+O", "Reads a program file. A file dropped on the window opens too."),
                 ("*Save* Ctrl+S", "Writes the program to a file."),
             ]),

@@ -8,6 +8,10 @@ use crate::program::EXAMPLES;
 
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
+pub const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
+const REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
+const REDO_TOO: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 const RUN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F5);
 const STEP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F10);
 const BACK: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F9);
@@ -42,7 +46,25 @@ pub fn kind_menu(ui: &mut Ui, label: &str, hint: &str, kinds: &[(&str, &str)]) -
     menu.inner.flatten()
 }
 
+// A field someone types in undoes its own text by the same keys.
+fn undo_keys(ui: &mut Ui, state: &mut AppState) {
+    if ui.ctx().text_edit_focused() {
+        return;
+    }
+
+    // With Shift first: the keys without it match that too.
+    let redo = ui.input_mut(|input| input.consume_shortcut(&REDO_TOO) || input.consume_shortcut(&REDO));
+
+    if redo {
+        state.redo();
+    } else if ui.input_mut(|input| input.consume_shortcut(&UNDO)) {
+        state.undo();
+    }
+}
+
 pub fn show(ui: &mut Ui, state: &mut AppState) {
+    undo_keys(ui, state);
+
     ui.horizontal_wrapped(|ui| {
         if action(
             ui,
@@ -166,7 +188,10 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         ui.menu_button("Clear", |ui| {
             if ui
                 .button("Erase all memory")
-                .on_hover_text("The program and its text are gone; save them first to keep them")
+                .on_hover_text(format!(
+                    "{} brings the program and its text back until the app is closed",
+                    ui.ctx().format_shortcut(&UNDO)
+                ))
                 .clicked()
             {
                 state.clear();

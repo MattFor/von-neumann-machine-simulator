@@ -1,6 +1,7 @@
 use egui::text::{LayoutJob, TextFormat};
 use egui::{FontId, RichText, ScrollArea, Ui};
 
+use super::controls;
 use super::gui_state::{AppState, PRESETS};
 use crate::exercise::Exercise;
 use crate::gui::{entry, theme};
@@ -202,8 +203,9 @@ fn erase_dialog(ui: &mut Ui, state: &mut AppState) {
         ui.heading("Erase the program?");
         ui.add_space(4.0);
         ui.label(format!(
-            "The program on the {machine} machine and its text will be gone for good. To keep \
-             them, cancel and save them first."
+            "The program on the {machine} machine and its text make room for the solution. {} on \
+             the Machine tab brings them back until the app is closed.",
+            ui.ctx().format_shortcut(&controls::UNDO)
         ));
         ui.add_space(12.0);
 
