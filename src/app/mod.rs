@@ -691,6 +691,9 @@ mod tests {
                         _ => None,
                     }
                 });
+                // The first frame is yet to be drawn.
+                assert!(at.is_some() || label == "View", "no {label}");
+
                 let pos = at.unwrap_or_default();
                 let size = MIN_SIZE / ctx.zoom_factor();
                 assert!(pos.x < size.x && pos.y < size.y, "{label} at {pos}");
@@ -749,6 +752,8 @@ mod tests {
             }
 
             assert_eq!(press("Zoom In", None), controls::MAX_ZOOM, "by key: {by_key}");
+            // The menu says how far that is.
+            press("Zoom: 200%", None);
             press("Zoom Out", by_key.then_some(egui::Key::Minus));
             assert_eq!(press("View", None), controls::MAX_ZOOM - 0.1, "by key: {by_key}");
         }

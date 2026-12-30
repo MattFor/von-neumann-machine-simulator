@@ -221,10 +221,22 @@ fn zoom_buttons(ui: &mut Ui, limit: f32) {
     let zoom = ui.ctx().zoom_factor();
     let reset: fn(&Context) = |ctx| ctx.set_zoom_factor(1.0);
 
-    for (label, shortcut, enabled, change) in [
-        ("Zoom In", kb_shortcuts::ZOOM_IN, zooms_in(zoom, limit), zoom_in as fn(&Context)),
-        ("Zoom Out", kb_shortcuts::ZOOM_OUT, zoom > 0.2, zoom_out),
-        ("Reset Zoom", kb_shortcuts::ZOOM_RESET, zoom != 1.0, reset),
+    // As high as the buttons under it and in line with their labels.
+    ui.horizontal(|ui| {
+        ui.add_space(ui.spacing().button_padding.x);
+        ui.weak(format!("Zoom: {:.0}%", zoom * 100.0));
+    });
+
+    for (label, shortcut, enabled, change, ends) in [
+        (
+            "Zoom In",
+            kb_shortcuts::ZOOM_IN,
+            zooms_in(zoom, limit),
+            zoom_in as fn(&Context),
+            "No further: the zoom ends here, or the screen has no room for more",
+        ),
+        ("Zoom Out", kb_shortcuts::ZOOM_OUT, zoom > 0.2, zoom_out, "No further"),
+        ("Reset Zoom", kb_shortcuts::ZOOM_RESET, zoom != 1.0, reset, "It is 100% already"),
     ] {
         let mut button = Button::new(label);
 
@@ -233,11 +245,11 @@ fn zoom_buttons(ui: &mut Ui, limit: f32) {
             button = button.shortcut_text(ui.ctx().format_shortcut(&shortcut));
         }
 
-        let button = ui
+        if ui
             .add_enabled(enabled, button)
-            .on_disabled_hover_text("No further: the zoom ends here, or the screen has no room for more");
-
-        if button.clicked() {
+            .on_disabled_hover_text(ends)
+            .clicked()
+        {
             change(ui.ctx());
         }
     }
