@@ -200,10 +200,15 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     });
 }
 
-// egui zooms by these keys at the end of a frame and goes on to 500%, so at MAX_ZOOM they are taken
+// Whether a step further in, of 0.1, stays within the limit.
+fn zooms_in(zoom: f32, limit: f32) -> bool {
+    zoom + 0.05 < limit
+}
+
+// egui zooms by these keys at the end of a frame and goes on to 500%, so at the limit they are taken
 // away from it.
-pub fn limit_zoom(ctx: &Context) {
-    if ctx.zoom_factor() >= MAX_ZOOM {
+pub fn limit_zoom(ctx: &Context, limit: f32) {
+    if !zooms_in(ctx.zoom_factor(), limit) {
         ctx.input_mut(|input| {
             input.consume_shortcut(&kb_shortcuts::ZOOM_IN);
             input.consume_shortcut(&kb_shortcuts::ZOOM_IN_SECONDARY);
@@ -212,12 +217,12 @@ pub fn limit_zoom(ctx: &Context) {
 }
 
 // The buttons of egui's zoom_menu_buttons, which know no other limit than its own.
-fn zoom_buttons(ui: &mut Ui) {
+fn zoom_buttons(ui: &mut Ui, limit: f32) {
     let zoom = ui.ctx().zoom_factor();
     let reset: fn(&Context) = |ctx| ctx.set_zoom_factor(1.0);
 
     for (label, shortcut, enabled, change) in [
-        ("Zoom In", kb_shortcuts::ZOOM_IN, zoom < MAX_ZOOM, zoom_in as fn(&Context)),
+        ("Zoom In", kb_shortcuts::ZOOM_IN, zooms_in(zoom, limit), zoom_in as fn(&Context)),
         ("Zoom Out", kb_shortcuts::ZOOM_OUT, zoom > 0.2, zoom_out),
         ("Reset Zoom", kb_shortcuts::ZOOM_RESET, zoom != 1.0, reset),
     ] {
@@ -228,14 +233,18 @@ fn zoom_buttons(ui: &mut Ui) {
             button = button.shortcut_text(ui.ctx().format_shortcut(&shortcut));
         }
 
-        if ui.add_enabled(enabled, button).clicked() {
+        let button = ui
+            .add_enabled(enabled, button)
+            .on_disabled_hover_text("No further: the zoom ends here, or the screen has no room for more");
+
+        if button.clicked() {
             change(ui.ctx());
         }
     }
 }
 
 // Which cards the advanced view shows, the zoom and the theme.
-pub fn view_menu(ui: &mut Ui, state: &mut AppState) {
+pub fn view_menu(ui: &mut Ui, state: &mut AppState, zoom_limit: f32) {
     // Open until a click outside, as several cards are often switched in a row.
     MenuButton::new("View")
         .config(MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside))
@@ -273,7 +282,7 @@ pub fn view_menu(ui: &mut Ui, state: &mut AppState) {
             }
 
             ui.separator();
-            zoom_buttons(ui);
+            zoom_buttons(ui, zoom_limit);
             ui.separator();
 
             let mut theme = ui.ctx().options(|options| options.theme_preference);

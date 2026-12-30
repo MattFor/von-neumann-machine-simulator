@@ -23,7 +23,9 @@ on and off and sets the zoom and the theme.
 | `Ctrl+S`     | Save the program                              |
 | `Ctrl++`     | Zoom in to 200%, `Ctrl+-` out, `Ctrl+0` back  |
 
-The keys work on the Machine and Assembly tabs, the zoom everywhere.
+The keys work on the Machine and Assembly tabs, the zoom everywhere. A window too small for the
+zoom grows with it, unless it is maximized or snapped to a side of the screen. The zoom stops
+where the screen has no room for more.
 
 - **Assembly**: the same machine with the program as text in place of the memory cells.
   Every line shows the address of its cell, and the running line is followed. Mistakes are

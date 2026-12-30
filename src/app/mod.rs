@@ -5,6 +5,8 @@ pub mod gui_state;
 pub mod instruction_mode;
 pub mod machine_mode;
 pub mod source;
+#[cfg(not(target_arch = "wasm32"))]
+mod window;
 
 use eframe::egui;
 use std::path::Path;
@@ -16,7 +18,7 @@ use gui_state::{AppState, MAX_SPEED, MIN_SPEED, PRESETS, UiMode, preset_of};
 
 const FRAME: Duration = Duration::from_micros(16_667);
 
-// The smallest window the layout is made for.
+// The smallest window the layout is made for, at a zoom of 1.
 pub const MIN_SIZE: egui::Vec2 = egui::vec2(854.0, 480.0);
 
 // The room machine_bar needs with the longest machine name.
@@ -44,6 +46,10 @@ pub struct VnmApp {
     zoom: f32,
     // The one last set by fit.
     fitted: f32,
+    // How far in the window can go.
+    zoom_limit: f32,
+    #[cfg(not(target_arch = "wasm32"))]
+    window: window::WindowSize,
 }
 
 impl VnmApp {
@@ -88,10 +94,17 @@ impl VnmApp {
             state.open(file);
         }
 
+        Self::with(state, cc.egui_ctx.zoom_factor())
+    }
+
+    fn with(state: AppState, zoom: f32) -> Self {
         Self {
             state,
-            zoom: cc.egui_ctx.zoom_factor(),
+            zoom,
             fitted: 0.0,
+            zoom_limit: controls::MAX_ZOOM,
+            #[cfg(not(target_arch = "wasm32"))]
+            window: window::WindowSize::default(),
         }
     }
 }
@@ -117,6 +130,11 @@ impl eframe::App for VnmApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.zoom_limit = self.window.follow(ui.ctx(), _frame);
+        }
+
         self.draw(ui);
     }
 }
@@ -151,7 +169,7 @@ impl VnmApp {
     // At the right of the top bar: Advanced, the machine and the View menu.
     fn machine_bar(&mut self, ui: &mut egui::Ui) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            controls::view_menu(ui, &mut self.state);
+            controls::view_menu(ui, &mut self.state, self.zoom_limit);
 
             let current = preset_of(&self.state.machine.instruction_set);
             let (label, hint) = current.map_or(CUSTOM, |preset| PRESETS[preset]);
@@ -208,9 +226,9 @@ impl VnmApp {
 
     // A frame at `now`: tests pass their own clock, so a busy computer does not change what runs.
     fn draw_at(&mut self, ui: &mut egui::Ui, now: Instant) {
-        controls::limit_zoom(ui.ctx());
+        controls::limit_zoom(ui.ctx(), self.zoom_limit);
 
-        // A window has a smallest size, a page does not.
+        // A window has a smallest size and grows with the zoom, a page does not.
         if cfg!(target_arch = "wasm32") {
             self.fit(ui.ctx());
         } else {
@@ -398,11 +416,7 @@ mod tests {
 
     #[test]
     fn a_page_smaller_than_the_smallest_window_is_zoomed_out_until_it_fits() {
-        let mut app = VnmApp {
-            state: AppState::new(),
-            zoom: 1.0,
-            fitted: 0.0,
-        };
+        let mut app = VnmApp::with(AppState::new(), 1.0);
         let ctx = egui::Context::default();
 
         // A phone upright, on its side, a big page, then a zoom picked there that a phone undoes,
@@ -439,11 +453,7 @@ mod tests {
     // An emptied fetch makes Step do nothing, which the Machine tab would otherwise not explain.
     #[test]
     fn a_set_that_fails_its_check_says_why_in_the_status_bar() {
-        let mut app = VnmApp {
-            state: AppState::new(),
-            zoom: 1.0,
-            fitted: 0.0,
-        };
+        let mut app = VnmApp::with(AppState::new(), 1.0);
         let ctx = egui::Context::default();
         let why = "the fetch needs at least one micro step";
 
@@ -474,11 +484,7 @@ mod tests {
                 .flat_map(|preset| [(preset, UiMode::Machine), (preset, UiMode::Assembly)])
             {
                 scope.spawn(move || {
-                    let mut app = VnmApp {
-                        state: AppState::new(),
-                        zoom: 1.0,
-                        fitted: 0.0,
-                    };
+                    let mut app = VnmApp::with(AppState::new(), 1.0);
                     let ctx = egui::Context::default();
                     crate::gui::theme::apply(&ctx);
 
@@ -575,11 +581,7 @@ mod tests {
     #[test]
     fn the_zoom_stops_at_its_limit() {
         for by_key in [true, false] {
-            let mut app = VnmApp {
-                state: AppState::new(),
-                zoom: 1.0,
-                fitted: 0.0,
-            };
+            let mut app = VnmApp::with(AppState::new(), 1.0);
             let ctx = egui::Context::default();
             crate::gui::theme::apply(&ctx);
             ctx.set_zoom_factor(controls::MAX_ZOOM - 0.2);
@@ -664,11 +666,7 @@ mod tests {
         crate::gui::theme::apply(&ctx);
 
         for width in (500..1290).step_by(10).map(|width| width as f32) {
-            let mut app = VnmApp {
-                state: AppState::new(),
-                zoom: 1.0,
-                fitted: 0.0,
-            };
+            let mut app = VnmApp::with(AppState::new(), 1.0);
             // The longest name.
             app.state.pick(3);
 
@@ -720,11 +718,7 @@ mod tests {
             (427.0, 240.0),
         ] {
             for advanced in [false, true] {
-                let mut app = VnmApp {
-                    state: AppState::new(),
-                    zoom: 1.0,
-                    fitted: 0.0,
-                };
+                let mut app = VnmApp::with(AppState::new(), 1.0);
                 app.state.advanced = advanced;
 
                 let ctx = egui::Context::default();
@@ -776,11 +770,7 @@ mod tests {
     // Sticking to the bottom lands a frame late, and after the last step no other frame came.
     #[test]
     fn the_trace_shows_its_last_row_once_the_app_is_idle() {
-        let mut app = VnmApp {
-            state: AppState::new(),
-            zoom: 1.0,
-            fitted: 0.0,
-        };
+        let mut app = VnmApp::with(AppState::new(), 1.0);
         let ctx = egui::Context::default();
         crate::gui::theme::apply(&ctx);
 
@@ -829,11 +819,7 @@ mod tests {
     // The cases of an exercise once ran out of the smallest window, and what they expect with them.
     #[test]
     fn the_smallest_window_shows_every_case_of_every_exercise() {
-        let mut app = VnmApp {
-            state: AppState::new(),
-            zoom: 1.0,
-            fitted: 0.0,
-        };
+        let mut app = VnmApp::with(AppState::new(), 1.0);
         let ctx = egui::Context::default();
         crate::gui::theme::apply(&ctx);
         app.state.go(UiMode::Exercises);
@@ -877,11 +863,7 @@ mod tests {
 
     #[test]
     fn a_paused_machine_asks_for_no_repaints_and_a_slow_one_for_one_per_instruction() {
-        let mut app = VnmApp {
-            state: AppState::new(),
-            zoom: 1.0,
-            fitted: 0.0,
-        };
+        let mut app = VnmApp::with(AppState::new(), 1.0);
 
         let size = egui::vec2(1180.0, 760.0);
 
