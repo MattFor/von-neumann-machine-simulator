@@ -61,7 +61,9 @@ where the screen has no room for more.
 - **Console**: `OUT` prints here. When the program stops on `IN`, type one or more
   numbers and press Enter; a running program carries on by itself. Numbers sent before
   a run or after a halt are for the next **Run**. `0x` and `0b`
-  values are words in the machine's encoding, as with `--input`.
+  values are words in the machine's encoding, as with `--input`. Hidden in the **View** menu,
+  the console comes back when a program asks for a number, and the edge of its field pulses for
+  a moment.
 - **Control unit** (advanced view): shows the way of an instruction. It comes from the
   data bus into the instruction register (IR), its code picks the micro steps in the table
   below, and its operand goes on to the address bus or, in a jump, to the program counter

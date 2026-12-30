@@ -166,6 +166,8 @@ pub struct AppState {
     pub show_control_unit: bool,
     pub show_alu: bool,
     pub show_console: bool,
+    // Whether the advanced view was waiting for a number in the last frame.
+    asked: bool,
 
     pub status_message: String,
 
@@ -200,6 +202,7 @@ impl AppState {
             show_control_unit: true,
             show_alu: true,
             show_console: true,
+            asked: false,
 
             status_message: String::new(),
 
@@ -477,6 +480,15 @@ impl AppState {
         self.time_accumulator -= steps as f64 * secs_per_instruction;
 
         self.sync_running();
+    }
+
+    // A program that starts to wait for a number gets the console to type it in, also where the user
+    // hid it. Only then, so it can be hidden again.
+    pub fn show_console_when_asked(&mut self) {
+        let asks = self.advanced && self.machine.waiting;
+
+        self.show_console |= asks && !self.asked;
+        self.asked = asks;
     }
 
     // How long until the next instruction is due, if one is.

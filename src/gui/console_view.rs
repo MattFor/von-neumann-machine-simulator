@@ -1,4 +1,6 @@
-use egui::Ui;
+use std::f64::consts::TAU;
+
+use egui::{Rect, Stroke, StrokeKind, Ui};
 
 use super::{settle, text_field};
 use crate::machine::{Format, InstructionSet, Machine};
@@ -30,6 +32,36 @@ fn read(set: &InstructionSet, input: &str) -> Result<Vec<i32>, Refused> {
     }
 }
 
+// Seconds the edge of the field takes to light up and fade, and how often it does.
+const PULSE: f64 = 0.6;
+const PULSES: f64 = 4.0;
+
+// Lights the edge of the field up a few times from `since` on, in the colour of a machine that waits.
+fn pulse(ui: &Ui, field: Rect, since: f64) {
+    let pulses = (ui.input(|input| input.time) - since) / PULSE;
+
+    if pulses >= PULSES {
+        return;
+    }
+
+    let light = 0.5 - 0.5 * (pulses * TAU).cos();
+    let color = ui.visuals().warn_fg_color.gamma_multiply(light as f32);
+    let radius = ui.visuals().widgets.inactive.corner_radius;
+
+    ui.painter().rect_stroke(field, radius, Stroke::new(3.0, color), StrokeKind::Middle);
+    ui.ctx().request_repaint();
+}
+
+// Whether the last frame showed a machine that waits for a number.
+fn waited() -> egui::Id {
+    egui::Id::unique("console_waited")
+}
+
+// In place of show: back in sight, the console takes the number right away.
+pub fn hidden(ui: &Ui) {
+    ui.data_mut(|data| data.insert_temp(waited(), false));
+}
+
 pub fn show(ui: &mut Ui, machine: &mut Machine) {
     ui.horizontal(|ui| {
         ui.heading("Console");
@@ -59,13 +91,25 @@ pub fn show(ui: &mut Ui, machine: &mut Machine) {
         );
 
         // A program that starts to wait for a number gets one typed right away.
-        let waited = egui::Id::unique("console_waited");
         let before = ui.data_mut(|data| {
-            std::mem::replace(data.get_temp_mut_or(waited, machine.waiting), machine.waiting)
+            std::mem::replace(data.get_temp_mut_or(waited(), machine.waiting), machine.waiting)
         });
 
+        let since = egui::Id::unique("console_asked");
+
         if machine.waiting && !before {
+            let now = ui.input(|input| input.time);
+
             field.request_focus();
+            ui.data_mut(|data| data.insert_temp(since, now));
+        }
+
+        // Until the first digit, which shows that it was seen.
+        if machine.waiting
+            && input.is_empty()
+            && let Some(since) = ui.data(|data| data.get_temp(since))
+        {
+            pulse(ui, field.rect, since);
         }
 
         let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));

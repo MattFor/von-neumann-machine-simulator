@@ -376,6 +376,8 @@ impl VnmApp {
             ui.ctx().request_repaint_after(due.max(FRAME));
         }
 
+        self.state.show_console_when_asked();
+
         // A toggle drawn after the panels it moves would leave them a frame behind, so the
         // pass is run again from the new state before anything is shown.
         if self.state.layout() != layout {
@@ -448,6 +450,99 @@ mod tests {
         }
 
         assert_eq!(app.zoom, 1.5);
+    }
+
+    // Hidden, it left only the status bar to say that the program waits. The field takes the number
+    // right away, each time.
+    #[test]
+    fn a_program_that_asks_for_a_number_brings_the_console_back() {
+        let mut app = VnmApp::with(AppState::new(), 1.0);
+        let ctx = egui::Context::default();
+
+        app.state.advanced = true;
+        app.state.show_console = false;
+
+        // Whether the console shows, and whether its field has the keyboard.
+        let frame = |app: &mut VnmApp| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.draw(ui));
+            output.textures_delta.clear();
+
+            let shown = output.shapes.iter().any(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => text.galley.text() == "waiting for input",
+                _ => false,
+            });
+
+            (shown, ctx.memory(|memory| memory.focused().is_some()))
+        };
+
+        assert_eq!(frame(&mut app), (false, false));
+
+        for _ in 0..2 {
+            app.state.machine.manual(MicroOp::Input);
+            assert!(app.state.machine.waiting);
+            assert_eq!(frame(&mut app), (true, true));
+
+            // Hidden while it waits, it stays hidden until the next time.
+            app.state.show_console = false;
+            assert!(!frame(&mut app).0);
+            assert!(!frame(&mut app).0);
+
+            app.state.reset();
+            assert!(!frame(&mut app).0);
+        }
+    }
+
+    // For a moment, and not for longer: an idle window draws no frames.
+    #[test]
+    fn the_input_field_pulses_when_a_program_starts_to_wait() {
+        let mut app = VnmApp::with(AppState::new(), 1.0);
+        let ctx = egui::Context::default();
+
+        // Whether the edge lights up in a time, and whether every frame of it asks for the next one: the
+        // blinking cursor asks for a few.
+        let mut time = 0.0;
+        let mut watch = |app: &mut VnmApp, seconds: f64, typed: &str| {
+            let (mut brightest, mut goes_on) = (0, true);
+            let mut events = vec![egui::Event::Text(typed.to_string())];
+
+            for _ in 0..(seconds * 20.0) as usize {
+                time += 0.05;
+
+                let input = egui::RawInput {
+                    time: Some(time),
+                    events: std::mem::take(&mut events),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+                output.textures_delta.clear();
+
+                let edge = output.shapes.iter().filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(rect) if rect.stroke.width == 3.0 => Some(rect.stroke.color.a()),
+                    _ => None,
+                });
+
+                brightest = brightest.max(edge.max().unwrap_or(0));
+                goes_on &= output.viewport_output[&egui::ViewportId::ROOT].repaint_delay.is_zero();
+            }
+
+            (brightest > 200, goes_on)
+        };
+
+        assert_eq!(watch(&mut app, 1.0, ""), (false, false));
+
+        app.state.machine.manual(MicroOp::Input);
+        assert_eq!(watch(&mut app, 1.0, ""), (true, true));
+        watch(&mut app, 2.0, "");
+        assert_eq!(watch(&mut app, 1.0, ""), (false, false));
+
+        // The next number asks again, until something is typed.
+        app.state.machine.push_input(5);
+        app.state.machine.manual(MicroOp::Input);
+        watch(&mut app, 0.1, "");
+        app.state.machine.manual(MicroOp::Input);
+        assert_eq!(watch(&mut app, 1.0, ""), (true, true));
+        watch(&mut app, 0.1, "7");
+        assert!(!watch(&mut app, 0.5, "").0);
     }
 
     // An emptied fetch makes Step do nothing, which the Machine tab would otherwise not explain.

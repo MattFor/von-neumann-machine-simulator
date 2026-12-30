@@ -70,6 +70,8 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             .show(ui, |ui| {
                 console_view::show(ui, &mut state.machine);
             });
+    } else {
+        console_view::hidden(ui);
     }
 
     // Zoomed in, a window can be too low for the cards. They scroll then, or the data bus would lie
