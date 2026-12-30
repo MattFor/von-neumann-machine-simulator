@@ -81,6 +81,8 @@ pub struct Exercises {
     pub solved: HashSet<usize>,
     // Started: its task stays above the machine.
     pub started: bool,
+    // Start Empty was pressed and asks before it erases.
+    pub asking: bool,
     // With the program they are for.
     pub(super) results: Option<(Program, Vec<Result<u64, String>>)>,
 }
@@ -92,6 +94,7 @@ impl Exercises {
             picked: 0,
             solved: HashSet::new(),
             started: false,
+            asking: false,
             results: None,
         }
     }
@@ -107,6 +110,19 @@ impl Exercises {
             self.results = None;
         }
     }
+}
+
+fn is_example(preset: usize, machine: &Machine, source: &Source) -> bool {
+    let program = Program::from_original(String::new(), machine);
+
+    EXAMPLES
+        .iter()
+        .filter(|example| example.preset == preset)
+        .map(Example::program)
+        .any(|example| {
+            program.same(&example)
+                && source.own().is_none_or(|text| Some(text) == example.source.as_deref())
+        })
 }
 
 pub const PROGRAM_FILES: [(&str, &str); 4] = [
@@ -203,6 +219,7 @@ impl AppState {
         }
 
         self.mode = mode;
+        self.exercises.asking = false;
     }
 
     // Run, Step and Check run what the Assembly tab shows, so a changed text goes into the memory
@@ -358,16 +375,27 @@ impl AppState {
 
     // Whether the machine holds a bundled example nobody has changed.
     fn holds_example(&self) -> bool {
-        let program = Program::from_original(String::new(), &self.machine);
+        is_example(self.preset, &self.machine, &self.source)
+    }
 
-        EXAMPLES
-            .iter()
-            .filter(|example| example.preset == self.preset)
-            .map(Example::program)
-            .any(|example| {
-                program.same(&example)
-                    && self.source.own().is_none_or(|text| Some(text) == example.source.as_deref())
-            })
+    // Whether Start Empty would erase a program someone made. The machine of the exercise need not
+    // be the loaded one.
+    pub fn erases_own_program(&self) -> bool {
+        let preset = self.exercise_machine();
+
+        let (machine, source) = if preset == self.preset {
+            (&self.machine, &self.source)
+        } else {
+            match self.others.iter().find(|(slot, ..)| *slot == preset) {
+                Some((_, machine, _, source)) => (machine, source),
+                None => return false,
+            }
+        };
+
+        let empty = Program::from_original(String::new(), machine).memory.is_empty()
+            && source.own().is_none_or(|text| text.trim().is_empty());
+
+        !empty && !is_example(preset, machine, source)
     }
 
     pub fn exercise_machine(&self) -> usize {
@@ -385,11 +413,18 @@ impl AppState {
         }
 
         self.exercises.started = true;
-        self.go(UiMode::Assembly);
+        self.go(UiMode::Machine);
         self.status_message = format!(
             "Started {}",
             self.exercises.current().title
         );
+    }
+
+    // The same with nothing in the memory, whoever made what was there.
+    pub fn start_empty(&mut self) {
+        self.switch(self.exercise_machine());
+        self.clear();
+        self.start_exercise();
     }
 
     pub fn back(&mut self) {
@@ -1263,6 +1298,8 @@ mod tests {
         state.exercises.pick(1);
         state.pick(3);
         state.start_exercise();
+        assert_eq!(state.mode, UiMode::Machine);
+        state.go(UiMode::Assembly);
         // The example it came with is gone.
         assert_eq!((state.machine.memory.read(0), state.source.text.as_str()), (0, ""));
         state.source.text = "INP\nSTA a\nINP\nSUB a\nOUT\nHLT\na DAT".to_string();
@@ -1320,6 +1357,43 @@ mod tests {
         state.pick(3);
         state.start_exercise();
         assert_eq!(state.machine.memory.read(3), 106);
+    }
+
+    #[test]
+    fn start_empty_asks_only_before_it_erases_a_program_of_the_users_own() {
+        let mut state = AppState::new();
+
+        // The example it came with, then nothing at all.
+        assert!(!state.erases_own_program());
+        state.clear();
+        assert!(!state.erases_own_program());
+
+        // Text that is not in the memory yet, blank lines, and a cell typed on the Machine tab.
+        state.source.text = "; mine".to_string();
+        assert!(state.erases_own_program());
+        state.source.text = "\n  \n".to_string();
+        assert!(!state.erases_own_program());
+        state.source.text.clear();
+        state.machine.edit(4, 7);
+        assert!(state.erases_own_program());
+
+        // The exercise for Johnny leaves this one alone, and nobody has been there yet.
+        state.exercises.pick(16);
+        assert!(!state.erases_own_program());
+        state.start_empty();
+        assert_eq!((state.preset, state.mode), (1, UiMode::Machine));
+        assert!(state.exercises.started);
+        assert_eq!(state.status_message, format!("Started {}", state.exercises.current().title));
+
+        // The program that counts is Johnny's, also seen from another machine.
+        state.machine.edit(0, 1005);
+        state.pick(0);
+        assert_eq!(state.machine.memory.read(4), 7);
+        assert!(state.erases_own_program());
+        state.start_empty();
+        assert_eq!((state.preset, state.machine.memory.read(0)), (1, 0));
+        state.pick(0);
+        assert_eq!(state.machine.memory.read(4), 7);
     }
 
     #[test]

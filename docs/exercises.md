@@ -6,11 +6,15 @@ cells.
 
 ![The exercise "Add two numbers", where a program that subtracts gets one of three cases right](images/exercises.png)
 
-**Start** goes to the Assembly tab with the task above the machine. **Check** runs the program
-through every case, each from the start, and says what went wrong: `printed 18 instead of 42`,
-`still running after 100000 instructions` or `waits for another number instead of halting`.
-The count of right cases stays beside the button until the program changes.
-Pressed on the Exercises tab, it runs the program of the previous tab, Assembly or Machine.
+**Start** goes to the Machine tab with the task above the machine. A custom program stays there,
+an example makes room. **Start Empty** does the same with an empty memory, and asks before it
+erases a custom program.
+
+**Check** runs the program through every case, each from the start, and says what went wrong:
+`printed 18 instead of 42`, `still running after 100000 instructions` or
+`waits for another number instead of halting`. The count of right cases stays beside the button
+until the program changes. Pressed on the Exercises tab, it runs the program of the previous tab,
+Assembly or Machine.
 
 ## Custom exercises
 

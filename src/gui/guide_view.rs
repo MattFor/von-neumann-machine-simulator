@@ -172,7 +172,10 @@ const GUIDE: [(&str, &[Section]); 5] = [
             Text("The *Exercises* tab has tasks to program. Most work on any machine with input \
                   and output. The others name their machine and use its cells."),
             Rows(&[
-                ("*Start*", "Goes to the *Assembly* tab with the task above the machine."),
+                ("*Start*", "Goes to the *Machine* tab with the task above the machine. A custom \
+                             program stays there, an example makes room."),
+                ("*Start Empty*", "The same with an empty memory. It asks before it erases a \
+                                   custom program."),
                 ("*Check*", "Runs the program through every case, each from the start, and says \
                              which come out right and what went wrong. The count stays beside the \
                              button until the program changes."),

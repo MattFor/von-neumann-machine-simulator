@@ -1,7 +1,7 @@
 use egui::{RichText, ScrollArea, Ui};
 
 use super::gui_state::{AppState, PRESETS};
-use crate::gui::{assembly_view, entry, theme};
+use crate::gui::{entry, theme};
 
 const HINT_CHECK: &str = "Run the program through every case, each from the start, and say which \
                           come out right. The active run is left as it is";
@@ -139,6 +139,42 @@ fn list(ui: &mut Ui, state: &mut AppState) {
     }
 }
 
+// Asks before Start Empty erases a program of the user's own. A menu here looked like the hint of
+// the button and went unnoticed.
+fn erase_dialog(ui: &mut Ui, state: &mut AppState) {
+    if !state.exercises.asking {
+        return;
+    }
+
+    let machine = PRESETS[state.exercise_machine()].0;
+    let mut confirmed = false;
+
+    let dialog = egui::Modal::new(egui::Id::unique("erase_program")).show(ui.ctx(), |ui| {
+        ui.set_max_width(340.0);
+        ui.heading("Erase the program?");
+        ui.add_space(4.0);
+        ui.label(format!(
+            "The program on the {machine} machine and its text will be gone for good. To keep \
+             them, cancel and save them first."
+        ));
+        ui.add_space(12.0);
+
+        ui.horizontal(|ui| {
+            confirmed = ui.button("Erase and Start").clicked();
+
+            if ui.button("Cancel").clicked() {
+                ui.close();
+            }
+        });
+    });
+
+    if confirmed {
+        state.start_empty();
+    } else if dialog.should_close() {
+        state.exercises.asking = false;
+    }
+}
+
 fn details(ui: &mut Ui, state: &mut AppState) {
     let exercise = state.exercises.current().clone();
     let preset = state.exercise_machine();
@@ -158,28 +194,25 @@ fn details(ui: &mut Ui, state: &mut AppState) {
         if ui
             .add(egui::Button::new("Start").selected(true))
             .on_hover_text(format!(
-                "Go to the Assembly tab of the {machine} machine with the task above it. A \
-                 custom program stays there, an example makes room"
+                "Go to the {machine} machine with the task above it. A custom program stays \
+                 there, an example makes room"
             ))
             .clicked()
         {
             state.start_exercise();
-            assembly_view::focus(ui, state.preset);
         }
 
-        ui.menu_button("Start Empty", |ui| {
-            if ui
-                .button("Erase the program there")
-                .on_hover_text("It is gone for good; save it first to keep it")
-                .clicked()
-            {
-                state.start_exercise();
-                state.clear();
-                assembly_view::focus(ui, state.preset);
+        if ui
+            .button("Start Empty")
+            .on_hover_text("The same, but with an empty memory. Asks before it erases a custom program")
+            .clicked()
+        {
+            if state.erases_own_program() {
+                state.exercises.asking = true;
+            } else {
+                state.start_empty();
             }
-        })
-        .response
-        .on_hover_text("The same, but also erase the program in memory");
+        }
 
         if ui.button("Check").on_hover_text(HINT_CHECK).clicked() {
             state.check_exercise();
@@ -187,6 +220,8 @@ fn details(ui: &mut Ui, state: &mut AppState) {
 
         verdict(ui, state);
     });
+
+    erase_dialog(ui, state);
 
     ui.add_space(12.0);
 
@@ -237,4 +272,92 @@ fn details(ui: &mut Ui, state: &mut AppState) {
         "Check runs the program of the previous tab, Assembly or Machine. The Guide says how to \
          write custom exercises and how to mark a folder of programs from the command line.",
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::{gui_state::UiMode, machine_mode};
+
+    // Draws the tab in use, and returns each text on it with its middle.
+    fn frame(
+        ctx: &egui::Context,
+        state: &mut AppState,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Pos2)> {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1180.0, 760.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| match state.mode {
+            UiMode::Exercises => show(ui, state),
+            _ => machine_mode::show(ui, state),
+        });
+        output.textures_delta.clear();
+
+        output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some((
+                    text.galley.text().to_string(),
+                    text.visual_bounding_rect().center(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn click(ctx: &egui::Context, state: &mut AppState, label: &str) {
+        // A dialog takes a frame to find its place.
+        frame(ctx, state, Vec::new());
+
+        let texts = frame(ctx, state, Vec::new());
+        let (_, pos) = *texts.iter().find(|(text, _)| text == label).expect(label);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+
+        for event in [egui::Event::PointerMoved(pos), button(true), button(false)] {
+            frame(ctx, state, vec![event]);
+        }
+    }
+
+    #[test]
+    fn start_empty_starts_at_once_or_asks_in_a_dialog() {
+        let ctx = egui::Context::default();
+        let mut state = AppState::new();
+
+        // Only an example would go.
+        state.go(UiMode::Exercises);
+        click(&ctx, &mut state, "Start Empty");
+        assert_eq!((state.mode, state.machine.memory.read(0)), (UiMode::Machine, 0));
+
+        state.machine.edit(0, 123);
+        state.go(UiMode::Exercises);
+        click(&ctx, &mut state, "Start Empty");
+        assert!(state.exercises.asking);
+        assert_eq!((state.mode, state.machine.memory.read(0)), (UiMode::Exercises, 123));
+
+        // Nothing behind the dialog takes a click; one there closes it, as Cancel does.
+        click(&ctx, &mut state, "Check");
+        assert!(state.results().is_none());
+        assert!(!state.exercises.asking);
+        click(&ctx, &mut state, "Start Empty");
+        click(&ctx, &mut state, "Cancel");
+        assert!(!state.exercises.asking);
+        assert_eq!((state.mode, state.machine.memory.read(0)), (UiMode::Exercises, 123));
+
+        click(&ctx, &mut state, "Start Empty");
+        click(&ctx, &mut state, "Erase and Start");
+        assert!(!state.exercises.asking);
+        assert_eq!((state.mode, state.machine.memory.read(0)), (UiMode::Machine, 0));
+    }
 }
