@@ -3,6 +3,9 @@
 [![CI](https://github.com/MattFor/von-neumann-machine-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/MattFor/von-neumann-machine-simulator/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/MattFor/von-neumann-machine-simulator)](https://github.com/MattFor/von-neumann-machine-simulator/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![|](https://img.shields.io/badge/-6e7681?style=flat)
+[![Discord](https://img.shields.io/badge/Discord-5865F2?logo=discord&logoColor=white)](https://discord.gg/T2yNra8A9x)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/mattfor)
 
 A desktop simulator of a simple accumulator machine: memory, registers, a CPU and the data bus between them, with a console for input and output.
 
