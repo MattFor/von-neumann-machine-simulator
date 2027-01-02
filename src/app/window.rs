@@ -57,9 +57,11 @@ impl Place {
         self.room().map_or(MAX_ZOOM, |room| self.limit(room - (self.outer - self.inner)))
     }
 
-    // How far the user can zoom in.
+    // How far the user can zoom in: never past what `follow` takes back.
     fn zoom_limit(&self) -> f32 {
-        if self.held { self.limit(self.inner) } else { self.screen_limit() }
+        let screen = self.screen_limit();
+
+        if self.held { self.limit(self.inner).min(screen) } else { screen }
     }
 
     fn limit(&self, room: Vec2) -> f32 {
