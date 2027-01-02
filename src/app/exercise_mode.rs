@@ -123,7 +123,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
 
         ui.weak(format!(
             "{} of {} solved",
-            state.exercises.solved.len(),
+            state.exercises.list.iter().filter(|exercise| state.exercises.is_solved(exercise)).count(),
             state.exercises.list.len()
         ));
     });
@@ -169,7 +169,7 @@ fn list(ui: &mut Ui, state: &mut AppState) {
             group = Some(machine);
         }
 
-        let mark = if state.exercises.solved.contains(&index) {
+        let mark = if state.exercises.is_solved(exercise) {
             "solved"
         } else {
             ""

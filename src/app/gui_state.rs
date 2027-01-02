@@ -8,7 +8,7 @@ use crate::machine::Machine;
 use crate::program::{EXAMPLES, Example, Program, has_extension, is_ram};
 use crate::utilities::{read_text, write_text};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -79,7 +79,8 @@ pub enum UiMode {
 pub struct Exercises {
     pub list: Vec<Exercise>,
     pub picked: usize,
-    pub solved: HashSet<usize>,
+    // By Exercise::key, also those of other files. Kept between launches.
+    pub solved: BTreeSet<String>,
     // Started: its task stays above the machine.
     pub started: bool,
     // Start Empty was pressed and asks before it erases.
@@ -93,7 +94,7 @@ impl Exercises {
         Self {
             list,
             picked: 0,
-            solved: HashSet::new(),
+            solved: BTreeSet::new(),
             started: false,
             asking: false,
             results: None,
@@ -102,6 +103,10 @@ impl Exercises {
 
     pub fn current(&self) -> &Exercise {
         &self.list[self.picked]
+    }
+
+    pub fn is_solved(&self, exercise: &Exercise) -> bool {
+        self.solved.contains(&exercise.key())
     }
 
     pub fn pick(&mut self, index: usize) {
@@ -370,7 +375,7 @@ impl AppState {
             .find_map(|(result, case)| Some((case, result.as_ref().err()?)));
 
         if wrong.is_none() {
-            self.exercises.solved.insert(self.exercises.picked);
+            self.exercises.solved.insert(exercise.key());
         }
 
         self.status_message = match wrong {
@@ -798,7 +803,8 @@ impl AppState {
                     1 => "Opened 1 exercise".to_string(),
                     count => format!("Opened {count} exercises"),
                 };
-                self.exercises = Exercises::new(list);
+                let solved = std::mem::take(&mut self.exercises.solved);
+                self.exercises = Exercises { solved, ..Exercises::new(list) };
                 self.go(UiMode::Exercises);
             }
 
@@ -1358,7 +1364,14 @@ mod tests {
         state.check_exercise();
 
         assert!(state.status_message.starts_with("Solved: all 3 cases"), "{}", state.status_message);
-        assert!(state.exercises.solved.contains(&1));
+        assert!(state.exercises.is_solved(state.exercises.current()));
+
+        // Still so after another file was open.
+        state.open_exercises_at(Path::new("assets/exercises.json"));
+        let list = &state.exercises.list;
+        assert_eq!(list.iter().filter(|exercise| state.exercises.is_solved(exercise)).count(), 1);
+        state.exercises.pick(1);
+        state.go(UiMode::Assembly);
 
         // From the Exercises tab, the text of the tab just left counts too.
         state.source.text = state.source.text.replace("ADD", "SUB");

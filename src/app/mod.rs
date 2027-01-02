@@ -39,10 +39,11 @@ const CUSTOM: (&str, &str) = (
 type Settings = (usize, bool, bool, bool, bool, bool, bool, bool);
 
 // The picked machine, under a key of its own so that older settings still load; so are the
-// programs of every machine and the zoom.
+// programs of every machine, the zoom and the solved exercises.
 const PRESET_KEY: &str = "preset";
 const PROGRAMS_KEY: &str = "programs";
 const ZOOM_KEY: &str = "zoom";
+const SOLVED_KEY: &str = "solved";
 
 pub struct VnmApp {
     pub state: AppState,
@@ -94,6 +95,10 @@ impl VnmApp {
             picked = picked.or(johnny.then_some(1));
         }
 
+        if let Some(solved) = cc.storage.and_then(|storage| eframe::get_value(storage, SOLVED_KEY)) {
+            state.exercises.solved = solved;
+        }
+
         state.restore(programs.as_deref(), picked);
 
         if let Some(file) = file {
@@ -133,6 +138,7 @@ impl eframe::App for VnmApp {
         eframe::set_value(storage, eframe::APP_KEY, &settings);
         eframe::set_value(storage, PRESET_KEY, &state.preset);
         eframe::set_value(storage, ZOOM_KEY, &self.zoom);
+        eframe::set_value(storage, SOLVED_KEY, &state.exercises.solved);
         storage.set_string(PROGRAMS_KEY, state.saved_programs());
     }
 

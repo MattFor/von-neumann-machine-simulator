@@ -14,7 +14,7 @@ erases a custom program.
 `printed 18 instead of 42`, `still running after 100000 instructions` or
 `waits for another number instead of halting`. The count of right cases stays beside the button
 until the program changes. Pressed on the Exercises tab, it runs the program of the previous tab,
-Assembly or Machine.
+Assembly or Machine. A solved exercise stays marked in the list, also after a restart of the app.
 
 ## Custom exercises
 

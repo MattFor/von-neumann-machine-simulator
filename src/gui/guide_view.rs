@@ -184,6 +184,7 @@ const GUIDE: [(&str, &[Section]); 5] = [
                              which come out right and what went wrong. The count stays beside the \
                              button until the program changes."),
             ]),
+            Text("A solved exercise stays marked in the list, also after the app was closed."),
             Text("Pressed on the *Exercises* tab, *Check* runs the program of the previous tab, \
                   *Assembly* or *Machine*. The active run is left as it is."),
         ]),

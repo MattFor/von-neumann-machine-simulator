@@ -37,6 +37,13 @@ pub struct Case {
     pub after: Vec<(u16, i32)>,
 }
 
+impl Exercise {
+    // What a solved exercise is remembered by. Titles alone repeat, across machines and files.
+    pub fn key(&self) -> String {
+        format!("{}\n{}\n{}", self.machine.as_deref().unwrap_or_default(), self.title, self.task)
+    }
+}
+
 fn most_steps() -> usize {
     100_000
 }

@@ -99,9 +99,10 @@ where the screen has no room for more.
   minus set flags, like SAP-1's. A format the
   machine can't hold is not applied, and the tab says why.
 
-The programs of all machines, speed, visible panels, the view, the machine, zoom, theme and
-window size are remembered between launches. A program, an instruction set or a file of
-exercises dropped on the window opens. So does one named on the command line.
+The programs of all machines, the solved exercises, speed, visible panels, the view, the
+machine, zoom, theme and window size are remembered between launches. A program, an
+instruction set or a file of exercises dropped on the window opens. So does one named on the
+command line.
 
 ## In the browser
 
