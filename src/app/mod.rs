@@ -2,9 +2,12 @@ pub mod controls;
 pub mod debug_mode;
 pub mod exercise_mode;
 pub mod gui_state;
+pub mod history;
 pub mod instruction_mode;
 pub mod machine_mode;
 pub mod source;
+#[cfg(not(target_arch = "wasm32"))]
+mod window;
 
 use eframe::egui;
 use std::path::Path;
@@ -16,11 +19,14 @@ use gui_state::{AppState, MAX_SPEED, MIN_SPEED, PRESETS, UiMode, preset_of};
 
 const FRAME: Duration = Duration::from_micros(16_667);
 
-// The smallest window the layout is made for.
+// The smallest window the layout is made for, at a zoom of 1.
 pub const MIN_SIZE: egui::Vec2 = egui::vec2(854.0, 480.0);
 
 // The room machine_bar needs with the longest machine name.
 const MACHINE_BAR: f32 = 310.0;
+
+// Room for the button after a message, which a long one would push out of sight.
+const UNDO_WIDTH: f32 = 60.0;
 
 const CUSTOM: (&str, &str) = (
     "Custom",
@@ -28,7 +34,7 @@ const CUSTOM: (&str, &str) = (
      to get its set back",
 );
 
-// Remembered between launches: speed, the memory, registers, CPU, console and control unit
+// Remembered between launches: speed, the memory, registers, ALU, console and control unit
 // toggles, then the advanced view and whether the words are Johnny's, for older builds.
 type Settings = (usize, bool, bool, bool, bool, bool, bool, bool);
 
@@ -44,6 +50,12 @@ pub struct VnmApp {
     zoom: f32,
     // The one last set by fit.
     fitted: f32,
+    // How far in the window can go.
+    zoom_limit: f32,
+    #[cfg(not(target_arch = "wasm32"))]
+    window: window::WindowSize,
+    // The field typed into, as of the last frame.
+    focused: Option<egui::Id>,
 }
 
 impl VnmApp {
@@ -66,14 +78,14 @@ impl VnmApp {
             cc.egui_ctx.set_zoom_factor(zoom.clamp(0.5, controls::MAX_ZOOM));
         }
 
-        if let Some((speed, memory, registers, cpu, console, control_unit, advanced, johnny)) = cc
+        if let Some((speed, memory, registers, alu, console, control_unit, advanced, johnny)) = cc
             .storage
             .and_then(|storage| eframe::get_value::<Settings>(storage, eframe::APP_KEY))
         {
             state.speed = speed.clamp(MIN_SPEED, MAX_SPEED);
             state.show_memory = memory;
             state.show_registers = registers;
-            state.show_cpu = cpu;
+            state.show_alu = alu;
             state.show_console = console;
             state.show_control_unit = control_unit;
             state.advanced = advanced;
@@ -88,10 +100,18 @@ impl VnmApp {
             state.open(file);
         }
 
+        Self::with(state, cc.egui_ctx.zoom_factor())
+    }
+
+    fn with(state: AppState, zoom: f32) -> Self {
         Self {
             state,
-            zoom: cc.egui_ctx.zoom_factor(),
+            zoom,
             fitted: 0.0,
+            zoom_limit: controls::MAX_ZOOM,
+            #[cfg(not(target_arch = "wasm32"))]
+            window: window::WindowSize::default(),
+            focused: None,
         }
     }
 }
@@ -103,7 +123,7 @@ impl eframe::App for VnmApp {
             state.speed,
             state.show_memory,
             state.show_registers,
-            state.show_cpu,
+            state.show_alu,
             state.show_console,
             state.show_control_unit,
             state.advanced,
@@ -117,6 +137,11 @@ impl eframe::App for VnmApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.zoom_limit = self.window.follow(ui.ctx(), _frame);
+        }
+
         self.draw(ui);
     }
 }
@@ -151,7 +176,7 @@ impl VnmApp {
     // At the right of the top bar: Advanced, the machine and the View menu.
     fn machine_bar(&mut self, ui: &mut egui::Ui) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            controls::view_menu(ui, &mut self.state);
+            controls::view_menu(ui, &mut self.state, self.zoom_limit);
 
             let current = preset_of(&self.state.machine.instruction_set);
             let (label, hint) = current.map_or(CUSTOM, |preset| PRESETS[preset]);
@@ -208,9 +233,9 @@ impl VnmApp {
 
     // A frame at `now`: tests pass their own clock, so a busy computer does not change what runs.
     fn draw_at(&mut self, ui: &mut egui::Ui, now: Instant) {
-        controls::limit_zoom(ui.ctx());
+        controls::limit_zoom(ui.ctx(), self.zoom_limit);
 
-        // A window has a smallest size, a page does not.
+        // A window has a smallest size and grows with the zoom, a page does not.
         if cfg!(target_arch = "wasm32") {
             self.fit(ui.ctx());
         } else {
@@ -306,7 +331,27 @@ impl VnmApp {
                         text = text.color(ui.visuals().error_fg_color);
                     }
 
-                    ui.add(egui::Label::new(text).truncate());
+                    let undoes = self.state.offers_undo().map(str::to_string);
+                    let button = if undoes.is_some() { UNDO_WIDTH } else { 0.0 };
+                    let room = (ui.available_width() - button).max(0.0);
+
+                    ui.scope(|ui| {
+                        ui.set_max_width(room);
+                        ui.add(egui::Label::new(text).truncate());
+                    });
+
+                    if let Some(what) = undoes {
+                        let keys = ui.ctx().format_shortcut(&controls::UNDO);
+
+                        if ui
+                            .small_button("Undo")
+                            .on_hover_text(format!("Undo {what} ({keys})"))
+                            .clicked()
+                        {
+                            self.state.undo();
+                        }
+                    }
+
                     ui.separator();
                 }
 
@@ -358,6 +403,14 @@ impl VnmApp {
             ui.ctx().request_repaint_after(due.max(FRAME));
         }
 
+        self.state.show_console_when_asked();
+
+        // Each field and each drag is a change of its own to undo.
+        let focused = ui.ctx().memory(|memory| memory.focused());
+        let typing = focused.is_some() && focused == self.focused;
+        self.focused = focused;
+        self.state.note_edits(!typing && !ui.ctx().egui_is_using_pointer());
+
         // A toggle drawn after the panels it moves would leave them a frame behind, so the
         // pass is run again from the new state before anything is shown.
         if self.state.layout() != layout {
@@ -369,8 +422,104 @@ impl VnmApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::machine::MicroOp;
     use crate::program::Program;
     use std::time::Duration;
+
+    // The keys on the program and in a field, which has its own undo, then the button.
+    #[test]
+    fn undo_keys_leave_the_program_alone_while_someone_types() {
+        let ctx = egui::Context::default();
+        let mut app = VnmApp::with(AppState::new(), 1.0);
+        app.state.restore(None, Some(3));
+
+        let first = app.state.machine.read(0);
+        let field = egui::Id::unique("a field");
+        let mut text = String::new();
+
+        let mut frame = |app: &mut VnmApp, typing: bool, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, MIN_SIZE)),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                app.draw(ui);
+
+                if typing {
+                    ui.put(
+                        egui::Rect::from_min_size(egui::pos2(300.0, 300.0), egui::vec2(50.0, 20.0)),
+                        egui::TextEdit::singleline(&mut text).id(field),
+                    )
+                    .request_focus();
+                }
+            });
+            output.textures_delta.clear();
+
+            output.shapes.iter().find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == "Undo" => {
+                    Some(text.visual_bounding_rect())
+                }
+                _ => None,
+            })
+        };
+        let key = |key, modifiers| {
+            vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }]
+        };
+        let ctrl = egui::Modifiers::COMMAND;
+
+        assert_eq!(frame(&mut app, false, vec![]), None);
+        app.state.clear();
+
+        for _ in 0..3 {
+            frame(&mut app, true, vec![]);
+        }
+
+        frame(&mut app, true, key(egui::Key::Z, ctrl));
+        assert_eq!(app.state.machine.read(0), 0);
+
+        // The field gone, its focus goes with it.
+        for _ in 0..3 {
+            frame(&mut app, false, vec![]);
+        }
+
+        for (pressed, modifiers, word) in [
+            (egui::Key::Z, ctrl, first),
+            (egui::Key::Z, ctrl.plus(egui::Modifiers::SHIFT), 0),
+            (egui::Key::Z, ctrl, first),
+            (egui::Key::Y, ctrl, 0),
+        ] {
+            frame(&mut app, false, key(pressed, modifiers));
+            assert_eq!(app.state.machine.read(0), word, "{pressed:?} {modifiers:?}");
+        }
+
+        // Beside a message too long for the window.
+        app.state.undo();
+        app.state.status_message = "x".repeat(500);
+        let long = app.state.status_message.clone();
+        app.state.replace("clearing".to_string(), true, |state| {
+            state.machine.clear();
+            state.status_message = long;
+        });
+
+        let button = frame(&mut app, false, vec![]).expect("the button");
+        assert!(button.right() < MIN_SIZE.x && button.bottom() < MIN_SIZE.y, "{button}");
+
+        for pressed in [true, false] {
+            let pos = button.center();
+            let click = egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+
+            frame(&mut app, false, vec![egui::Event::PointerMoved(pos), click]);
+        }
+
+        assert_eq!(app.state.machine.read(0), first);
+        assert_eq!(app.state.status_message, "Undid clearing");
+    }
 
     // The repaint each frame asks for, over a few frames of no input a second apart, so that
     // egui's own animations end. The run's clock moves on one 60 Hz frame a frame, however long
@@ -397,11 +546,7 @@ mod tests {
 
     #[test]
     fn a_page_smaller_than_the_smallest_window_is_zoomed_out_until_it_fits() {
-        let mut app = VnmApp {
-            state: AppState::new(),
-            zoom: 1.0,
-            fitted: 0.0,
-        };
+        let mut app = VnmApp::with(AppState::new(), 1.0);
         let ctx = egui::Context::default();
 
         // A phone upright, on its side, a big page, then a zoom picked there that a phone undoes,
@@ -435,14 +580,103 @@ mod tests {
         assert_eq!(app.zoom, 1.5);
     }
 
+    // Hidden, it left only the status bar to say that the program waits. The field takes the number
+    // right away, each time.
+    #[test]
+    fn a_program_that_asks_for_a_number_brings_the_console_back() {
+        let mut app = VnmApp::with(AppState::new(), 1.0);
+        let ctx = egui::Context::default();
+
+        app.state.advanced = true;
+        app.state.show_console = false;
+
+        // Whether the console shows, and whether its field has the keyboard.
+        let frame = |app: &mut VnmApp| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.draw(ui));
+            output.textures_delta.clear();
+
+            let shown = output.shapes.iter().any(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => text.galley.text() == "waiting for input",
+                _ => false,
+            });
+
+            (shown, ctx.memory(|memory| memory.focused().is_some()))
+        };
+
+        assert_eq!(frame(&mut app), (false, false));
+
+        for _ in 0..2 {
+            app.state.machine.manual(MicroOp::Input);
+            assert!(app.state.machine.waiting);
+            assert_eq!(frame(&mut app), (true, true));
+
+            // Hidden while it waits, it stays hidden until the next time.
+            app.state.show_console = false;
+            assert!(!frame(&mut app).0);
+            assert!(!frame(&mut app).0);
+
+            app.state.reset();
+            assert!(!frame(&mut app).0);
+        }
+    }
+
+    // For a moment, and not for longer: an idle window draws no frames.
+    #[test]
+    fn the_input_field_pulses_when_a_program_starts_to_wait() {
+        let mut app = VnmApp::with(AppState::new(), 1.0);
+        let ctx = egui::Context::default();
+
+        // Whether the edge lights up in a time, and whether every frame of it asks for the next one: the
+        // blinking cursor asks for a few.
+        let mut time = 0.0;
+        let mut watch = |app: &mut VnmApp, seconds: f64, typed: &str| {
+            let (mut brightest, mut goes_on) = (0, true);
+            let mut events = vec![egui::Event::Text(typed.to_string())];
+
+            for _ in 0..(seconds * 20.0) as usize {
+                time += 0.05;
+
+                let input = egui::RawInput {
+                    time: Some(time),
+                    events: std::mem::take(&mut events),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+                output.textures_delta.clear();
+
+                let edge = output.shapes.iter().filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(rect) if rect.stroke.width == 3.0 => Some(rect.stroke.color.a()),
+                    _ => None,
+                });
+
+                brightest = brightest.max(edge.max().unwrap_or(0));
+                goes_on &= output.viewport_output[&egui::ViewportId::ROOT].repaint_delay.is_zero();
+            }
+
+            (brightest > 200, goes_on)
+        };
+
+        assert_eq!(watch(&mut app, 1.0, ""), (false, false));
+
+        app.state.machine.manual(MicroOp::Input);
+        assert_eq!(watch(&mut app, 1.0, ""), (true, true));
+        watch(&mut app, 2.0, "");
+        assert_eq!(watch(&mut app, 1.0, ""), (false, false));
+
+        // The next number asks again, until something is typed.
+        app.state.machine.push_input(5);
+        app.state.machine.manual(MicroOp::Input);
+        watch(&mut app, 0.1, "");
+        app.state.machine.manual(MicroOp::Input);
+        assert_eq!(watch(&mut app, 1.0, ""), (true, true));
+        watch(&mut app, 0.1, "7");
+        assert!(!watch(&mut app, 0.5, "").0);
+    }
+
     // An emptied fetch makes Step do nothing, which the Machine tab would otherwise not explain.
     #[test]
     fn a_set_that_fails_its_check_says_why_in_the_status_bar() {
-        let mut app = VnmApp {
-            state: AppState::new(),
-            zoom: 1.0,
-            fitted: 0.0,
-        };
+        let mut app = VnmApp::with(AppState::new(), 1.0);
         let ctx = egui::Context::default();
         let why = "the fetch needs at least one micro step";
 
@@ -473,11 +707,7 @@ mod tests {
                 .flat_map(|preset| [(preset, UiMode::Machine), (preset, UiMode::Assembly)])
             {
                 scope.spawn(move || {
-                    let mut app = VnmApp {
-                        state: AppState::new(),
-                        zoom: 1.0,
-                        fitted: 0.0,
-                    };
+                    let mut app = VnmApp::with(AppState::new(), 1.0);
                     let ctx = egui::Context::default();
                     crate::gui::theme::apply(&ctx);
 
@@ -486,14 +716,18 @@ mod tests {
                     app.state.mode = mode;
                     app.state.exercises.started = true;
 
-                    // The text has no rows of cells, so it needs only the most crowded views.
-                    for mask in if mode == UiMode::Machine { 0..64 } else { 60..64 } {
+                    // The text has no rows of cells, so it needs only the most crowded views. A few
+                    // wider windows, where the cards come out at other fractions of a point.
+                    let views = if mode == UiMode::Machine { 0..64 } else { 60..64 };
+                    let wider = [1.5, 4.0, 5.0].into_iter().flat_map(|extra| [(11, extra), (61, extra)]);
+
+                    for (mask, extra) in views.map(|mask| (mask, 0.0)).chain(wider) {
                         let state = &mut app.state;
                         state.advanced = mask & 1 != 0;
                         state.show_memory = mask & 2 != 0;
                         state.show_registers = mask & 4 != 0;
                         state.show_control_unit = mask & 8 != 0;
-                        state.show_cpu = mask & 16 != 0;
+                        state.show_alu = mask & 16 != 0;
                         state.show_console = mask & 32 != 0;
 
                         let mut shapes = Vec::new();
@@ -502,7 +736,7 @@ mod tests {
                             let input = egui::RawInput {
                                 screen_rect: Some(egui::Rect::from_min_size(
                                     egui::Pos2::ZERO,
-                                    egui::vec2(854.0, 480.0),
+                                    egui::vec2(854.0 + extra, 480.0),
                                 )),
                                 time: Some(frame as f64),
                                 ..Default::default()
@@ -522,7 +756,7 @@ mod tests {
                                 && card.corner_radius == egui::CornerRadius::same(8)
                             {
                                 assert!(
-                                    card.rect.right() <= clipped.clip_rect.right() + 0.5,
+                                    card.rect.right() <= clipped.clip_rect.right() - 0.5,
                                     "{preset} {mode:?} {mask} {:?}",
                                     card.rect
                                 );
@@ -543,6 +777,11 @@ mod tests {
                                 "{preset} {mask} {:?}",
                                 text.galley.text()
                             );
+
+                            // The label of a micro step in a button too narrow for it.
+                            let label = text.galley.text();
+                            let broken = MicroOp::ALL.iter().any(|op| op.info().0 == label) && text.galley.rows.len() > 1;
+                            assert!(!broken, "{preset} {mask} {label}");
 
                             if clipped.clip_rect.contains_rect(bounds) {
                                 rows.push(text.galley.text().to_string());
@@ -565,11 +804,7 @@ mod tests {
     #[test]
     fn the_zoom_stops_at_its_limit() {
         for by_key in [true, false] {
-            let mut app = VnmApp {
-                state: AppState::new(),
-                zoom: 1.0,
-                fitted: 0.0,
-            };
+            let mut app = VnmApp::with(AppState::new(), 1.0);
             let ctx = egui::Context::default();
             crate::gui::theme::apply(&ctx);
             ctx.set_zoom_factor(controls::MAX_ZOOM - 0.2);
@@ -584,6 +819,9 @@ mod tests {
                         _ => None,
                     }
                 });
+                // The first frame is yet to be drawn.
+                assert!(at.is_some() || label == "View", "no {label}");
+
                 let pos = at.unwrap_or_default();
                 let size = MIN_SIZE / ctx.zoom_factor();
                 assert!(pos.x < size.x && pos.y < size.y, "{label} at {pos}");
@@ -642,6 +880,8 @@ mod tests {
             }
 
             assert_eq!(press("Zoom In", None), controls::MAX_ZOOM, "by key: {by_key}");
+            // The menu says how far that is.
+            press("Zoom: 200%", None);
             press("Zoom Out", by_key.then_some(egui::Key::Minus));
             assert_eq!(press("View", None), controls::MAX_ZOOM - 0.1, "by key: {by_key}");
         }
@@ -654,11 +894,7 @@ mod tests {
         crate::gui::theme::apply(&ctx);
 
         for width in (500..1290).step_by(10).map(|width| width as f32) {
-            let mut app = VnmApp {
-                state: AppState::new(),
-                zoom: 1.0,
-                fitted: 0.0,
-            };
+            let mut app = VnmApp::with(AppState::new(), 1.0);
             // The longest name.
             app.state.pick(3);
 
@@ -710,11 +946,7 @@ mod tests {
             (427.0, 240.0),
         ] {
             for advanced in [false, true] {
-                let mut app = VnmApp {
-                    state: AppState::new(),
-                    zoom: 1.0,
-                    fitted: 0.0,
-                };
+                let mut app = VnmApp::with(AppState::new(), 1.0);
                 app.state.advanced = advanced;
 
                 let ctx = egui::Context::default();
@@ -766,11 +998,7 @@ mod tests {
     // Sticking to the bottom lands a frame late, and after the last step no other frame came.
     #[test]
     fn the_trace_shows_its_last_row_once_the_app_is_idle() {
-        let mut app = VnmApp {
-            state: AppState::new(),
-            zoom: 1.0,
-            fitted: 0.0,
-        };
+        let mut app = VnmApp::with(AppState::new(), 1.0);
         let ctx = egui::Context::default();
         crate::gui::theme::apply(&ctx);
 
@@ -819,11 +1047,7 @@ mod tests {
     // The cases of an exercise once ran out of the smallest window, and what they expect with them.
     #[test]
     fn the_smallest_window_shows_every_case_of_every_exercise() {
-        let mut app = VnmApp {
-            state: AppState::new(),
-            zoom: 1.0,
-            fitted: 0.0,
-        };
+        let mut app = VnmApp::with(AppState::new(), 1.0);
         let ctx = egui::Context::default();
         crate::gui::theme::apply(&ctx);
         app.state.go(UiMode::Exercises);
@@ -867,11 +1091,7 @@ mod tests {
 
     #[test]
     fn a_paused_machine_asks_for_no_repaints_and_a_slow_one_for_one_per_instruction() {
-        let mut app = VnmApp {
-            state: AppState::new(),
-            zoom: 1.0,
-            fitted: 0.0,
-        };
+        let mut app = VnmApp::with(AppState::new(), 1.0);
 
         let size = egui::vec2(1180.0, 760.0);
 

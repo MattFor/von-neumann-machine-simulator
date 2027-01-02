@@ -18,11 +18,6 @@ fn text_id(machine_id: usize) -> egui::Id {
     egui::Id::unique(("assembly_text", machine_id))
 }
 
-// So that typing goes into the text right away.
-pub fn focus(ui: &Ui, machine_id: usize) {
-    ui.memory_mut(|memory| memory.request_focus(text_id(machine_id)));
-}
-
 // The program as text with its addresses beside it. `machine_id` keeps the undo steps of each
 // machine's text apart. Returns whether to assemble it.
 pub fn show(ui: &mut Ui, machine: &mut Machine, source: &mut Source, machine_id: usize) -> bool {

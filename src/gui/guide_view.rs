@@ -51,7 +51,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
                 ("A look inside", "*Advanced*, at the top right, adds the control unit and the \
                                    buttons to drive the machine by hand."),
                 ("Cards, zoom, theme", "*View* switches the cards of the advanced view on and off \
-                                        and sets the zoom, up to 200%, and the theme."),
+                                        and sets the zoom, up to 200% if the screen has room, \
+                                        and the theme."),
             ]),
             Text("The app starts in a simple view: the memory, the registers and the bus between \
                   them. Hover over any button, column or register to see what it does."),
@@ -67,6 +68,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
                 ("*Reset* Ctrl+R", "Puts the registers and the console back to the start. The \
                                     memory stays as the program left it, as in Johnny."),
                 ("*Clear*", "Erases the memory."),
+                ("*Undo* Ctrl+Z", "Takes back an edited cell, *Clear*, a program loaded over another \
+                                    one, or a text put into the memory. Ctrl+Y redoes it."),
                 ("*Open* Ctrl+O", "Reads a program file. A file dropped on the window opens too."),
                 ("*Save* Ctrl+S", "Writes the program to a file."),
             ]),
@@ -81,7 +84,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
         ("Console", &[
             Text("`OUT` prints the accumulator. When a program stops on `IN`, type one or more \
                   numbers and press Enter. A running program then carries on by itself. \
-                  Numbers sent before a run or after a halt are for the next *Run*."),
+                  Numbers sent before a run or after a halt are for the next *Run*; *Queued* lists \
+                  those still to be read and *Discard* takes them back."),
             Text("`0x` and `0b` values are words in the machine's encoding, so `0xFFFF` is -1 on \
                   MARIE. A number `IN` would have to cut to fit, like 5000 on LMC, is not sent: \
                   the console says which numbers the machine keeps."),
@@ -172,7 +176,10 @@ const GUIDE: [(&str, &[Section]); 5] = [
             Text("The *Exercises* tab has tasks to program. Most work on any machine with input \
                   and output. The others name their machine and use its cells."),
             Rows(&[
-                ("*Start*", "Goes to the *Assembly* tab with the task above the machine."),
+                ("*Start*", "Goes to the *Machine* tab with the task above the machine. A custom \
+                             program stays there, an example makes room."),
+                ("*Start Empty*", "The same with an empty memory. It asks before it erases a \
+                                   custom program."),
                 ("*Check*", "Runs the program through every case, each from the start, and says \
                              which come out right and what went wrong. The count stays beside the \
                              button until the program changes."),
@@ -221,8 +228,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
                   so press it again to carry on."),
             Title("Where a program starts"),
             Text("A program starts at address 0. To start it somewhere else, switch on \
-                  *Advanced*, set the program counter in the CPU card and press *Set as entry \
-                  point*. *Reset* starts there from then on, and the button is greyed out while \
+                  *Advanced*, set the program counter (PC) in the Control Unit card and press \
+                  *Set entry*. *Reset* starts there from then on, and the button is greyed out while \
                   the program counter is on it."),
         ]),
         ("Registers and trace", &[
@@ -262,7 +269,10 @@ const GUIDE: [(&str, &[Section]); 5] = [
                   themselves."),
             Text("The fetch belongs to the instruction set, so a set can change it."),
             Title("Watching them"),
-            Text("Switch on *Advanced*. The Control Unit card marks the next step with `>`. \
+            Text("Switch on *Advanced*. The Control Unit card shows the way of an instruction: \
+                  from the data bus into the instruction register (IR), its code down to the micro \
+                  steps, its operand to the address bus or the program counter (PC). The way used \
+                  last lights up, and the next step is marked. \
                   *Micro Step* (F11) carries out only that one, *Step* finishes the instruction."),
         ]),
         ("By hand", &[
@@ -271,22 +281,24 @@ const GUIDE: [(&str, &[Section]); 5] = [
             Rows(&[
                 ("Under the top bar", "The transfers of the address bus, on its arrows."),
                 ("Above the bottom bar", "The transfers of the data bus, on its arrows."),
-                ("CPU card", "The arithmetic."),
-                ("Control Unit card", "The rest."),
+                ("Control Unit card", "The rest of an instruction's way, on its arrows, and what \
+                                       moves the program counter under it."),
+                ("ALU card", "The arithmetic, on the way from the data bus into the accumulator \
+                              (ACC), and beside it the other micro steps."),
             ]),
             Text("Steps only some machines use, like CARDIAC's `shift` or SAP-1's `cf:ins->pc`, \
                   get their button when the loaded instruction set has them."),
             Title("Values on the buses"),
             Text("The number on the address bus (top) and on the data bus (bottom) put a value on \
-                  either bus directly. Like the accumulator in the CPU card, the data bus takes a \
+                  either bus directly. Like the accumulator in the ALU card, the data bus takes a \
                   whole word in the machine's radix, so on MARIE `FFFF` is -1."),
-            Text("The CPU card also says whether the accumulator is zero, which is what `TST`, \
+            Text("The lamp in the ALU card says whether the accumulator is zero, which is what `TST`, \
                   `JZ` and the `=0:` steps look at."),
         ]),
         ("Custom instructions", &[
             Title("Recording"),
             Text("In the Control Unit card type a name and press *Record*. Press the micro step \
-                  buttons in the order the instruction should do them, then *Stop recording*. The \
+                  buttons in the order the instruction should do them, then *Finish*. The \
                   new instruction gets the next free code and can be picked in the memory like \
                   any other."),
             Text("Finish with `pc++`, or the program never moves on, and then `mc:=0`, which ends \
@@ -361,8 +373,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
                                                    slider"),
                 ("Show control unit", "*Advanced*, top right"),
                 ("One micro step", "*Micro Step* in the Control Unit card"),
-                ("Micro step buttons", "Same names, on the bus arrows and in the CPU and Control \
-                                        Unit cards"),
+                ("Micro step buttons", "Same names, on the bus arrows and in the Control Unit and \
+                                        ALU cards"),
                 ("ManuellAb", "The number on the address bus"),
                 ("ManuellDb", "The number on the data bus"),
                 ("RAM write panel", "Edit the cells in the Memory card"),
@@ -372,7 +384,7 @@ const GUIDE: [(&str, &[Section]); 5] = [
                                                  *Instruction Set* tab"),
                 ("FETCH in the microcode", "The Fetch row on the *Instruction Set* tab"),
                 ("Bonsai mode", "Bonsai in the list of machines"),
-                ("=0? lamp", "\"= 0\" next to the accumulator"),
+                ("=0? lamp", "\"= 0\" at the top of the ALU card"),
             ]),
             Text("These are extra: the *Assembly* tab, exercises, the trace, *Restart*, \
                   breakpoints, *Back*, the console with `IN` and `OUT`, `MUL`, `DIV` and `JZ`."),

@@ -3,7 +3,7 @@ use super::{
     gui_state::{AppState, UiMode},
 };
 use crate::gui::{
-    address_bus_view, assembly_view, console_view, control_unit_view, cpu_view, data_bus_view, memory_view,
+    address_bus_view, alu_view, assembly_view, console_view, control_unit_view, data_bus_view, memory_view,
     register_view,
 };
 use egui::{Rect, Ui, pos2};
@@ -25,8 +25,9 @@ fn panel(ui: &mut Ui, rect: egui::Rect, add: impl FnOnce(&mut Ui)) {
     };
 
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-        // Contents that do not fit are cut off instead of running into the next card.
-        ui.shrink_clip_rect(rect);
+        // Contents that do not fit are cut off instead of running into the next card. A pixel to
+        // spare: zoomed, the edge of the card can come out on the one beside it.
+        ui.shrink_clip_rect(rect.expand(1.0 / ui.pixels_per_point()));
 
         egui::Frame::new()
             .fill(ui.visuals().window_fill)
@@ -69,6 +70,8 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             .show(ui, |ui| {
                 console_view::show(ui, &mut state.machine);
             });
+    } else {
+        console_view::hidden(ui);
     }
 
     // Zoomed in, a window can be too low for the cards. They scroll then, or the data bus would lie
@@ -94,12 +97,12 @@ fn cards(ui: &mut Ui, state: &mut AppState) {
     let assembly = state.mode == UiMode::Assembly;
 
     // The simple view is always the memory next to the registers.
-    let [memory, registers, control_unit, cpu] = if advanced {
+    let [memory, registers, control_unit, alu] = if advanced {
         [
             state.show_memory || assembly,
             state.show_registers,
             state.show_control_unit,
-            state.show_cpu,
+            state.show_alu,
         ]
     } else {
         [true, true, false, false]
@@ -107,33 +110,17 @@ fn cards(ui: &mut Ui, state: &mut AppState) {
 
     let (address_bus, cards, data_bus) = layout(
         ui.available_rect_before_wrap(),
-        [memory, registers, control_unit, cpu],
+        [memory, registers, control_unit, alu],
         ui.spacing().item_spacing.x,
         advanced,
     );
-    let [memory, registers, control_unit, cpu] = cards;
+    let [memory, registers, control_unit, alu] = cards;
 
     if let Some(rect) = address_bus {
-        address_bus_view::show(
-            ui,
-            rect,
-            &mut state.machine,
-            memory,
-            control_unit,
-            cpu.or(registers),
-        );
+        address_bus_view::show(ui, rect, &mut state.machine, memory, control_unit);
     }
 
-    // The accumulator's transfers go to the CPU card, or to the registers that show it.
-    data_bus_view::show(
-        ui,
-        data_bus,
-        &mut state.machine,
-        memory,
-        control_unit,
-        cpu.or(registers),
-        advanced,
-    );
+    data_bus_view::show(ui, data_bus, &mut state.machine, cards, advanced);
 
     if let Some(rect) = memory {
         panel(ui, rect, |ui| {
@@ -152,24 +139,22 @@ fn cards(ui: &mut Ui, state: &mut AppState) {
     }
 
     if let Some(rect) = control_unit {
-        scrolling(ui, rect, "control_unit_scroll", |ui| {
-            if let Some(message) = control_unit_view::show(ui, &mut state.machine) {
+        panel(ui, rect, |ui| {
+            if let Some(message) = control_unit_view::show(ui, &mut state.machine, rect) {
                 state.status_message = message;
             }
         });
     }
 
-    if let Some(rect) = cpu {
-        scrolling(ui, rect, "cpu_scroll", |ui| {
-            if let Some(message) = cpu_view::show(ui, &mut state.machine) {
-                state.status_message = message;
-            }
+    if let Some(rect) = alu {
+        panel(ui, rect, |ui| {
+            alu_view::show(ui, &mut state.machine, rect);
         });
     }
 }
 
 // The optional address bus along the top, the data bus along the bottom of `area`, and the shown
-// cards side by side between them, the memory widest: memory, registers, control unit, CPU. The
+// cards side by side between them, the memory widest: memory, registers, control unit, ALU. The
 // arrows are placed from these same rectangles, so they cannot point at a card from another frame
 // or at one that is hidden.
 pub fn layout(
@@ -178,7 +163,7 @@ pub fn layout(
     gap: f32,
     address_bus: bool,
 ) -> (Option<Rect>, [Option<Rect>; 4], Rect) {
-    let weights = [1.4, 0.8, 1.0, 1.0];
+    let weights = [1.4, 0.77, 1.25, 0.78];
     let cards_top = if address_bus {
         (area.top() + address_bus_view::HEIGHT).min(area.bottom())
     } else {
@@ -196,7 +181,8 @@ pub fn layout(
     let cards = std::array::from_fn(|index| {
         shown[index].then(|| {
             let right = left + width * weights[index] / total;
-            let card = Rect::from_min_max(pos2(left, cards_top), pos2(right, bus_top));
+            // On whole points: egui rounds what is in a card up, which hid the card's right edge.
+            let card = Rect::from_min_max(pos2(left.floor(), cards_top), pos2(right.floor(), bus_top));
 
             left = right + gap;
             card
@@ -214,8 +200,20 @@ pub fn layout(
 mod tests {
     use super::*;
     use crate::app::gui_state::PRESETS;
-    use crate::machine::MicroOp;
+    use crate::machine::{Format, InstructionSet, MicroOp};
     use egui::vec2;
+
+    // Those of the machines, and one with more digits than a small card has room for.
+    fn formats() -> impl Iterator<Item = Format> {
+        let long = Format {
+            radix: 2,
+            code_digits: 4,
+            operand_digits: 12,
+            ..Format::default()
+        };
+
+        InstructionSet::presets().into_iter().map(|set| set.format).chain([long])
+    }
 
     #[test]
     fn every_arrow_meets_a_shown_card_and_no_card_covers_another_or_the_bus() {
@@ -234,12 +232,12 @@ mod tests {
         ] {
             let area = Rect::from_min_size(pos2(8.0, 90.0), size);
 
-            for show_ab in [false, true] {
+            for (show_ab, format) in [false, true].into_iter().flat_map(|ab| formats().map(move |format| (ab, format))) {
                 for mask in 0..16 {
                     let shown: [bool; 4] = std::array::from_fn(|index| mask & (1 << index) != 0);
                     let (address_bus, cards, data_bus) = layout(area, shown, 8.0, show_ab);
-                    let [memory, registers, control_unit, cpu] = cards;
-                    let acc = cpu.or(registers);
+                    let [memory, registers, control_unit, alu] = cards;
+                    let acc = alu.or(registers);
 
                     assert_eq!(address_bus.is_some(), show_ab);
                     assert!(
@@ -269,7 +267,7 @@ mod tests {
                         }
                     }
 
-                    let data_arrows = data_bus_view::transfers(data_bus, memory, control_unit, acc);
+                    let data_arrows = data_bus_view::transfers(data_bus, cards, format);
 
                     assert_eq!(
                         data_arrows.len(),
@@ -291,32 +289,18 @@ mod tests {
                     }
 
                     if let Some(ab) = address_bus {
-                        let ab_arrows = address_bus_view::transfers(ab, memory, control_unit, acc);
-
-                        // With no card for the PC, pc->ab goes to the control unit.
-                        let pc = acc.or(control_unit);
+                        let ab_arrows = address_bus_view::transfers(ab, memory, control_unit, format);
 
                         assert_eq!(
                             ab_arrows.len(),
                             memory.is_some() as usize
-                                + control_unit.is_some() as usize
-                                + pc.is_some() as usize
-                        );
-                        // pc->ab is never left without a button while the control unit shows.
-                        assert_eq!(
-                            ab_arrows
-                                .iter()
-                                .filter(|(op, _)| *op == Some(MicroOp::PcToAb))
-                                .count(),
-                            pc.is_some() as usize,
-                            "{mask} {size:?}"
+                                + 2 * control_unit.is_some() as usize
                         );
 
                         for (index, (op, arrow)) in ab_arrows.iter().enumerate() {
                             let card = match op {
                                 None => memory,
-                                Some(MicroOp::InsToAb) => control_unit,
-                                Some(MicroOp::PcToAb) => pc,
+                                Some(MicroOp::InsToAb | MicroOp::PcToAb) => control_unit,
                                 _ => unreachable!(),
                             }
                             .unwrap();
@@ -375,7 +359,7 @@ mod tests {
                 state.show_memory = mask & 2 != 0;
                 state.show_registers = mask & 4 != 0;
                 state.show_control_unit = mask & 8 != 0;
-                state.show_cpu = mask & 16 != 0;
+                state.show_alu = mask & 16 != 0;
 
                 draw(&mut state, show);
             }

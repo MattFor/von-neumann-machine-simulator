@@ -8,6 +8,10 @@ use crate::program::EXAMPLES;
 
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
+pub const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
+const REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
+const REDO_TOO: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 const RUN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F5);
 const STEP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F10);
 const BACK: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F9);
@@ -42,7 +46,25 @@ pub fn kind_menu(ui: &mut Ui, label: &str, hint: &str, kinds: &[(&str, &str)]) -
     menu.inner.flatten()
 }
 
+// A field someone types in undoes its own text by the same keys.
+fn undo_keys(ui: &mut Ui, state: &mut AppState) {
+    if ui.ctx().text_edit_focused() {
+        return;
+    }
+
+    // With Shift first: the keys without it match that too.
+    let redo = ui.input_mut(|input| input.consume_shortcut(&REDO_TOO) || input.consume_shortcut(&REDO));
+
+    if redo {
+        state.redo();
+    } else if ui.input_mut(|input| input.consume_shortcut(&UNDO)) {
+        state.undo();
+    }
+}
+
 pub fn show(ui: &mut Ui, state: &mut AppState) {
+    undo_keys(ui, state);
+
     ui.horizontal_wrapped(|ui| {
         if action(
             ui,
@@ -166,7 +188,10 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         ui.menu_button("Clear", |ui| {
             if ui
                 .button("Erase all memory")
-                .on_hover_text("The program and its text are gone; save them first to keep them")
+                .on_hover_text(format!(
+                    "{} brings the program and its text back until the app is closed",
+                    ui.ctx().format_shortcut(&UNDO)
+                ))
                 .clicked()
             {
                 state.clear();
@@ -200,10 +225,15 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     });
 }
 
-// egui zooms by these keys at the end of a frame and goes on to 500%, so at MAX_ZOOM they are taken
+// Whether a step further in, of 0.1, stays within the limit.
+fn zooms_in(zoom: f32, limit: f32) -> bool {
+    zoom + 0.05 < limit
+}
+
+// egui zooms by these keys at the end of a frame and goes on to 500%, so at the limit they are taken
 // away from it.
-pub fn limit_zoom(ctx: &Context) {
-    if ctx.zoom_factor() >= MAX_ZOOM {
+pub fn limit_zoom(ctx: &Context, limit: f32) {
+    if !zooms_in(ctx.zoom_factor(), limit) {
         ctx.input_mut(|input| {
             input.consume_shortcut(&kb_shortcuts::ZOOM_IN);
             input.consume_shortcut(&kb_shortcuts::ZOOM_IN_SECONDARY);
@@ -212,14 +242,26 @@ pub fn limit_zoom(ctx: &Context) {
 }
 
 // The buttons of egui's zoom_menu_buttons, which know no other limit than its own.
-fn zoom_buttons(ui: &mut Ui) {
+fn zoom_buttons(ui: &mut Ui, limit: f32) {
     let zoom = ui.ctx().zoom_factor();
     let reset: fn(&Context) = |ctx| ctx.set_zoom_factor(1.0);
 
-    for (label, shortcut, enabled, change) in [
-        ("Zoom In", kb_shortcuts::ZOOM_IN, zoom < MAX_ZOOM, zoom_in as fn(&Context)),
-        ("Zoom Out", kb_shortcuts::ZOOM_OUT, zoom > 0.2, zoom_out),
-        ("Reset Zoom", kb_shortcuts::ZOOM_RESET, zoom != 1.0, reset),
+    // As high as the buttons under it and in line with their labels.
+    ui.horizontal(|ui| {
+        ui.add_space(ui.spacing().button_padding.x);
+        ui.weak(format!("Zoom: {:.0}%", zoom * 100.0));
+    });
+
+    for (label, shortcut, enabled, change, ends) in [
+        (
+            "Zoom In",
+            kb_shortcuts::ZOOM_IN,
+            zooms_in(zoom, limit),
+            zoom_in as fn(&Context),
+            "No further: the zoom ends here, or the screen has no room for more",
+        ),
+        ("Zoom Out", kb_shortcuts::ZOOM_OUT, zoom > 0.2, zoom_out, "No further"),
+        ("Reset Zoom", kb_shortcuts::ZOOM_RESET, zoom != 1.0, reset, "It is 100% already"),
     ] {
         let mut button = Button::new(label);
 
@@ -228,14 +270,18 @@ fn zoom_buttons(ui: &mut Ui) {
             button = button.shortcut_text(ui.ctx().format_shortcut(&shortcut));
         }
 
-        if ui.add_enabled(enabled, button).clicked() {
+        if ui
+            .add_enabled(enabled, button)
+            .on_disabled_hover_text(ends)
+            .clicked()
+        {
             change(ui.ctx());
         }
     }
 }
 
 // Which cards the advanced view shows, the zoom and the theme.
-pub fn view_menu(ui: &mut Ui, state: &mut AppState) {
+pub fn view_menu(ui: &mut Ui, state: &mut AppState, zoom_limit: f32) {
     // Open until a click outside, as several cards are often switched in a row.
     MenuButton::new("View")
         .config(MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside))
@@ -254,12 +300,12 @@ pub fn view_menu(ui: &mut Ui, state: &mut AppState) {
                 (
                     &mut state.show_control_unit,
                     "Control unit",
-                    "The micro steps inside an instruction: watch them, fire them by hand or record a custom instruction",
+                    "The program counter and the micro steps inside an instruction: watch them, fire them by hand or record a custom instruction",
                 ),
                 (
-                    &mut state.show_cpu,
-                    "CPU",
-                    "Program counter, accumulator and the arithmetic buttons",
+                    &mut state.show_alu,
+                    "ALU",
+                    "The accumulator and the arithmetic buttons",
                 ),
                 (
                     &mut state.show_console,
@@ -273,7 +319,7 @@ pub fn view_menu(ui: &mut Ui, state: &mut AppState) {
             }
 
             ui.separator();
-            zoom_buttons(ui);
+            zoom_buttons(ui, zoom_limit);
             ui.separator();
 
             let mut theme = ui.ctx().options(|options| options.theme_preference);

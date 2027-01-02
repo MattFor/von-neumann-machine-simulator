@@ -64,6 +64,15 @@ struct Undo {
     changes: Vec<Change>,
 }
 
+// A cell before it was edited by hand, for Ctrl+Z.
+#[derive(Debug, PartialEq)]
+pub struct Edit {
+    pub address: usize,
+    memory: i32,
+    original: i32,
+    starts: u64,
+}
+
 // One finished instruction, a row of the trace table.
 pub struct Traced {
     pub number: u64,       // counted from Reset
@@ -145,6 +154,11 @@ pub struct Machine {
     // The program as it was loaded or typed, without what running it changed.
     pub original: Memory,
 
+    // The cells edited by hand, until the app puts them into its history, and how often the memory
+    // was set to the original, which leaves nothing of what a run wrote before.
+    pub edited: Vec<Edit>,
+    starts: u64,
+
     pub instruction_set: InstructionSet,
 
     pub entry_point: u16,
@@ -198,6 +212,9 @@ impl Machine {
             previous: Registers::new(),
             memory: Memory::new(),
             original: Memory::new(),
+
+            edited: Vec::new(),
+            starts: 0,
 
             instruction_set: InstructionSet::default(),
 
@@ -264,6 +281,7 @@ impl Machine {
     pub fn restart(&mut self) {
         let ahead = self.take_sent_ahead();
         self.memory.clone_from(&self.original);
+        self.starts += 1;
         self.reset();
         self.input = ahead;
     }
@@ -281,6 +299,7 @@ impl Machine {
     pub fn load(&mut self, words: &[i32]) {
         self.memory.load(words);
         self.original.load(words);
+        self.starts += 1;
     }
 
     // The entry point into the format's cells, for when they shrink under it. The PC is left
@@ -292,6 +311,7 @@ impl Machine {
     pub fn clear(&mut self) {
         self.memory.reset();
         self.original.reset();
+        self.starts += 1;
         self.entry_point = 0;
         self.breakpoints.clear();
 
@@ -301,10 +321,37 @@ impl Machine {
     // A cell edited by hand: the fixed cell can't be, and the steps before can't be undone.
     pub fn edit(&mut self, address: usize, word: i32) {
         if !self.is_fixed(address) {
+            let before = self.cell(address);
+
+            if (before.memory, before.original) != (word, word) {
+                self.edited.push(before);
+            }
+
             self.memory.write(address, word);
             self.original.write(address, word);
             self.history.clear();
         }
+    }
+
+    pub fn cell(&self, address: usize) -> Edit {
+        Edit {
+            address,
+            memory: self.memory.read(address),
+            original: self.original.read(address),
+            starts: self.starts,
+        }
+    }
+
+    // The cell as it was, and what it was until now.
+    pub fn put_back(&mut self, edit: Edit) -> Edit {
+        let now = self.cell(edit.address);
+        let word = if edit.starts == self.starts { edit.memory } else { edit.original };
+
+        self.memory.write(edit.address, word);
+        self.original.write(edit.address, edit.original);
+        self.history.clear();
+
+        now
     }
 
     // Registers set by hand, like a cell: the steps before can't be undone.
@@ -484,10 +531,24 @@ impl Machine {
         Some(value)
     }
 
+    // What IN reads next, first to last. After a halt only what was sent since: the rest is not for
+    // the next run.
+    pub fn queued(&self) -> impl ExactSizeIterator<Item = i32> {
+        let left = if self.halted { self.input.len().saturating_sub(self.sent_ahead) } else { 0 };
+
+        self.input.iter().skip(left).copied()
+    }
+
     pub fn push_input(&mut self, value: i32) {
         self.input.push_back(value);
         self.sent_ahead += usize::from(self.halted);
         self.waiting = false;
+    }
+
+    // What IN has read stays read, and Back still returns it.
+    pub fn discard_queued(&mut self) {
+        self.input.clear();
+        self.sent_ahead = 0;
     }
 
     // Not clamp(), which panics on a format whose minimum is above its maximum.
