@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Von Neumann Machine Simulator
+GenericName=Accumulator machine simulator
+Comment=Simulate Little Man Computer, MARIE, CARDIAC, SAP-1, Johnny, Bonsai and Standard machines
+Exec=von-neumann-machine-simulator %f
+Icon=com.mattfor.VonNeumannMachineSimulator
+Terminal=false
+Categories=Education;ComputerScience;
+Keywords=LMC;Little Man Computer;MARIE;Johnny;Bonsai;CARDIAC;SAP-1;assembly;CPU;simulator;
+StartupNotify=true
+StartupWMClass=Von Neumann Machine Simulator

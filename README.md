@@ -33,10 +33,12 @@ It is also a modern alternative to the [Johnny simulator](https://github.com/Lau
 On Linux (x86_64):
 
 ```sh
-curl -LO https://github.com/MattFor/von-neumann-machine-simulator/releases/latest/download/von-neumann-machine-simulator-linux-x86_64.tar.gz
-tar -xzf von-neumann-machine-simulator-linux-x86_64.tar.gz
-./von-neumann-machine-simulator
+curl -LO https://github.com/MattFor/von-neumann-machine-simulator/releases/latest/download/Von-Neumann-Machine-Simulator-x86_64.AppImage
+chmod +x Von-Neumann-Machine-Simulator-x86_64.AppImage
+./Von-Neumann-Machine-Simulator-x86_64.AppImage
 ```
+
+The AppImage also takes the commands under [Usage](#usage).
 
 Windows, macOS and Linux ARM archives: [releases](https://github.com/MattFor/von-neumann-machine-simulator/releases/latest).
 

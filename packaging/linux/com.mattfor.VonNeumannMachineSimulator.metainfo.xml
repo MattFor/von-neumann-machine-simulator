@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.mattfor.VonNeumannMachineSimulator</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Von Neumann Machine Simulator</name>
+  <summary>Write assembly for a simple computer and watch it run</summary>
+  <developer id="com.mattfor">
+    <name>MattFor and Krisuniooo</name>
+  </developer>
+  <description>
+    <p>A simulator of a simple accumulator machine: memory, registers, a control unit, an ALU and the buses between them,
+      with a console for input and output. It is made for courses in computer architecture.</p>
+    <ul>
+      <li>Seven machines: Little Man Computer, MARIE, CARDIAC, SAP-1, Johnny, Bonsai and a hex Standard machine</li>
+      <li>An assembly editor with labels, comments and breakpoints</li>
+      <li>Steps by instruction or micro step, forwards and back</li>
+      <li>Exercises that test a program and report what went wrong</li>
+      <li>Custom machines and instructions</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">com.mattfor.VonNeumannMachineSimulator.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/MattFor/von-neumann-machine-simulator/master/docs/images/showcase.png</image>
+      <caption>A Little Man Computer program stopped on a breakpoint</caption>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://vnm.mattfor.com</url>
+  <url type="vcs-browser">https://github.com/MattFor/von-neumann-machine-simulator</url>
+  <url type="bugtracker">https://github.com/MattFor/von-neumann-machine-simulator/issues</url>
+  <categories>
+    <category>Education</category>
+    <category>ComputerScience</category>
+  </categories>
+  <provides>
+    <binary>von-neumann-machine-simulator</binary>
+  </provides>
+  <requires>
+    <display_length compare="ge">480</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+</component>

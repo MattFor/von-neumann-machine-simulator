@@ -1,0 +1,54 @@
+#!/bin/sh
+# Packs a built x86_64 program as an AppImage with its .zsync. It bundles no library: every desktop has the ones it needs.
+#
+#   packaging/linux/appimage BINARY OUT   needs curl, file and zsyncmake (package zsync)
+set -eu
+umask 022
+[ $# -eq 2 ] || {
+    echo "usage: $0 BINARY OUT" >&2
+    exit 2
+}
+binary=$(realpath "$1")
+mkdir -p "$2"
+out=$(realpath "$2")
+cd "$(dirname "$0")/../.."
+command -v zsyncmake >/dev/null || {
+    echo "appimage: zsyncmake is missing" >&2
+    exit 1
+}
+id=com.mattfor.VonNeumannMachineSimulator
+name=Von-Neumann-Machine-Simulator-x86_64.AppImage
+VERSION=$(sed -n '/^\[package\]/,/^\[d/ s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
+export VERSION
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# Fixed releases, checked. Change a version and its hash together.
+fetch() { # FILE SHA256 URL
+    curl -fsSL --retry 5 --retry-all-errors -o "$work/$1" "https://github.com/AppImage/$3"
+    echo "$2  $work/$1" | sha256sum -c --quiet
+}
+fetch appimagetool ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 \
+    appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+fetch runtime 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d \
+    type2-runtime/releases/download/20251108/runtime-x86_64
+chmod +x "$work/appimagetool"
+
+app=$work/AppDir
+install -Dsm755 "$binary" "$app/usr/bin/von-neumann-machine-simulator"
+install -Dm644 "packaging/linux/$id.desktop" "$app/usr/share/applications/$id.desktop"
+install -Dm644 "packaging/linux/$id.metainfo.xml" "$app/usr/share/metainfo/$id.appdata.xml"
+install -Dm644 packaging/icon.svg "$app/usr/share/icons/hicolor/scalable/apps/$id.svg"
+install -Dm644 packaging/icon.png "$app/usr/share/icons/hicolor/256x256/apps/$id.png"
+install -Dm644 LICENSE "$app/usr/share/licenses/von-neumann-machine-simulator/LICENSE"
+ln -s usr/bin/von-neumann-machine-simulator "$app/AppRun"
+ln -s "usr/share/applications/$id.desktop" "$app/$id.desktop"
+cp packaging/icon.png "$app/$id.png"
+ln -s "$id.png" "$app/.DirIcon"
+
+# For AppImageUpdate and others: the .zsync of the newest release. zsyncmake writes it to the working directory.
+update="gh-releases-zsync|MattFor|von-neumann-machine-simulator|latest|$name.zsync"
+cd "$out"
+ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$work/appimagetool" --runtime-file "$work/runtime" -u "$update" "$app" "$name"
+test -s "$name.zsync"
+# With that variable set, the runtime would start the program instead.
+[ "$(env -u APPIMAGE_EXTRACT_AND_RUN "./$name" --appimage-updateinformation)" = "$update" ]
