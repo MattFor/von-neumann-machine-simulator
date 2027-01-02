@@ -42,7 +42,7 @@ install -Dm644 packaging/icon.png "$app/usr/share/icons/hicolor/256x256/apps/$id
 install -Dm644 LICENSE "$app/usr/share/licenses/von-neumann-machine-simulator/LICENSE"
 ln -s usr/bin/von-neumann-machine-simulator "$app/AppRun"
 ln -s "usr/share/applications/$id.desktop" "$app/$id.desktop"
-cp packaging/icon.png "$app/$id.png"
+install -m644 packaging/icon.png "$app/$id.png"
 ln -s "$id.png" "$app/.DirIcon"
 
 # For AppImageUpdate and others: the .zsync of the newest release. zsyncmake writes it to the working directory.
