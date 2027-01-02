@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.1.0] - 15:02 CET 02-01-2027
 
 ### Added
 
@@ -44,4 +44,5 @@
 - Command-line mode in the same binary: `run` (with `--input`, `--max-steps` and `--trace`), `check` for grading folders of student programs against an exercise file, and `convert` between formats.
 - Browser edition at `https://vnm.mattfor.com/` with local storage persistence and file downloads, plus prebuilt archives for Linux (x86_64 and aarch64), Windows (x86_64) and macOS (universal).
 
+[1.1.0]: https://github.com/MattFor/von-neumann-machine-simulator/releases/tag/v1.1.0
 [1.0.0]: https://github.com/MattFor/von-neumann-machine-simulator/releases/tag/v1.0.0
