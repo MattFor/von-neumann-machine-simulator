@@ -698,6 +698,14 @@ fn help_is_printed() {
 }
 
 #[test]
+fn version_is_printed() {
+    let (stdout, _, code) = call(&["--version"]);
+    let version = concat!("Von Neumann Machine Simulator ", env!("CARGO_PKG_VERSION"), "\n");
+
+    assert_eq!((stdout.as_str(), code), (version, 0));
+}
+
+#[test]
 fn cardiac_example_prints_the_digits() {
     let (stdout, _, code) = run(&["assets/cardiac-digits.asm", "--machine", "cardiac"]);
 

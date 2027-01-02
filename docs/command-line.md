@@ -19,7 +19,8 @@ von-neumann-machine-simulator run tests/programs/lmc-add.asm --machine lmc --inp
 
 The exit code says how it ended: 0 halted, 1 bad arguments or file, 2 step limit
 reached, 3 waiting for input with none left, 141 the reader went away (`| head`), as with
-other tools. A run also says which on stderr. `--help` lists all of it. Without
+other tools. A run also says which on stderr. `--help` lists all of it, and `--version`
+prints the version. Without
 arguments the window opens, and with only a file it opens that.
 [`tests/programs`](../tests/programs) has textbook programs for every machine.
 

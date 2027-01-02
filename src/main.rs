@@ -95,10 +95,16 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1180.0, 760.0])
-            .with_min_inner_size(app::MIN_SIZE),
+            .with_min_inner_size(app::MIN_SIZE)
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../packaging/icon.png"))
+                    .unwrap_or_default(),
+            ),
         ..Default::default()
     };
 
+    // eframe also names the settings folder after this, and packaging/linux has it as
+    // StartupWMClass.
     eframe::run_native(
         "Von Neumann Machine Simulator",
         options,

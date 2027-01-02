@@ -32,6 +32,7 @@ Options:
   --exercise <n>    which exercise of the file to check, by its number or title; a file with
                     one needs none
   -h, --help        print this
+  -V, --version     print the version
 
 Exit codes: 0 halted, converted or every program right, 1 bad arguments or file, 2 step limit
 reached, 3 the program waited for input and none was left, 4 a checked program was wrong,
@@ -62,6 +63,14 @@ struct Options {
 pub fn main(args: &[String]) -> i32 {
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         print(io::stdout(), HELP.trim_end());
+
+        return 0;
+    }
+
+    if let [arg] = args
+        && (arg == "-V" || arg == "--version")
+    {
+        print(io::stdout(), concat!("Von Neumann Machine Simulator ", env!("CARGO_PKG_VERSION")));
 
         return 0;
     }
