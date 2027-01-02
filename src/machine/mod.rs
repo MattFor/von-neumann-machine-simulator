@@ -357,12 +357,14 @@ impl Machine {
     // Registers set by hand, like a cell: the steps before can't be undone.
     pub fn edit_pc(&mut self, pc: u16) {
         self.cpu.pc = pc;
+        self.previous.pc = pc; // no step changed it
         self.past_end = false;
         self.history.clear();
     }
 
     pub fn edit_acc(&mut self, value: i32) {
         self.set_acc(value);
+        self.previous.acc = self.cpu.acc;
         self.history.clear();
     }
 
@@ -3035,11 +3037,13 @@ mod tests {
         assert!(machine.can_go_back());
 
         machine.edit_pc(7);
+        assert_eq!(machine.previous.pc, 7);
 
         assert!(!machine.can_go_back() && machine.cpu.pc == 7);
 
         machine.step();
         machine.edit_acc(5);
+        assert_eq!(machine.previous.acc, 5);
 
         assert!(!machine.can_go_back() && machine.cpu.acc == 5);
     }

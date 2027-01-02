@@ -396,11 +396,14 @@ fn steps_table(ui: &mut Ui, machine: &Machine, top: Rect) -> (f32, Option<MicroO
                 ui.painter().rect_filled(mark, 0.0, visuals.warn_fg_color);
             }
 
+            // The longest steps need more than the narrowest column has.
+            let size = ((width - 12.0) / label.len() as f32 / 0.6).clamp(1.0, 13.0);
+
             ui.painter().text(
                 pos2(left + 8.0, row.center().y),
                 Align2::LEFT_CENTER,
                 label,
-                FontId::monospace(13.0),
+                FontId::monospace(size),
                 text,
             );
             ui.interact(row, ui.scope_id().with(("step", column, index)), Sense::hover())

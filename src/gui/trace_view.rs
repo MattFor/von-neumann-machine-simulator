@@ -79,7 +79,7 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
     let space = ui.spacing().item_spacing.x;
 
     // The accumulator at its longest. The step numbers and the changes give way in a narrow card.
-    let acc = register_view::acc_width(format).max(3) as f32 * glyph;
+    let acc = register_view::acc_width(format).max(4) as f32 * glyph;
     let address = format.operand_digits.max(3) as f32 * glyph;
     let number = machine.instructions.to_string().len().max(2) as f32 * glyph;
     let room = ui.available_width() - address - acc - 2.0 * space - ui.spacing().scroll.bar_width;
@@ -124,10 +124,10 @@ pub fn show(ui: &mut Ui, machine: &Machine) {
     ui.spacing_mut().item_spacing.y = 2.0;
     line(ui, ["#", "Adr", "Instruction", "ACC", "Changes"].map(|text| RichText::new(text).weak()));
 
-    // The card scrolls, so its own height has no end; what is left of the visible part does, and
-    // three rows at least. Whole rows only, or the first one shown is cut through.
-    let left = ui.clip_rect().bottom().max(ui.cursor().top() + 3.0 * row) - ui.cursor().top();
-    let left = (left / row).floor().max(3.0) * row - 2.0;
+    // The card scrolls, so its own height has no end; what is left of the visible part does, or
+    // three rows where nothing is. Whole rows only, or the first one shown is cut through.
+    let left = ((ui.clip_rect().bottom() - ui.cursor().top()) / row).floor();
+    let left = if left < 1.0 { 3.0 } else { left } * row - 2.0;
 
     settle(ui, "trace_length", machine.instructions as usize);
 
