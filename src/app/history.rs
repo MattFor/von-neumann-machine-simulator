@@ -1,6 +1,7 @@
 use std::collections::{HashSet, VecDeque};
 
 use super::gui_state::{AppState, kept};
+use super::source::Source;
 use crate::machine::{Edit, InstructionSet};
 use crate::program::Program;
 
@@ -23,6 +24,9 @@ pub struct History {
 enum Change {
     Cell(Edit),
     Program(Box<Replaced>),
+
+    // The text, as Source::own gives it.
+    Text(Option<String>),
 }
 
 struct Replaced {
@@ -35,12 +39,17 @@ struct Replaced {
 
     // None for a text put into the memory: the text and the breakpoints stay as they are.
     breakpoints: Option<HashSet<u16>>,
+
+    // The text right after the change, to tell what was typed since.
+    left: Option<String>,
 }
 
 impl Change {
     fn size(&self) -> usize {
-        let Self::Program(replaced) = self else {
-            return size_of::<Self>();
+        let replaced = match self {
+            Self::Cell(_) => return size_of::<Self>(),
+            Self::Text(text) => return size_of::<Self>() + text.as_ref().map_or(0, String::len),
+            Self::Program(replaced) => replaced,
         };
         let program = &replaced.program;
         let set = program.instruction_set.as_ref().map_or(0, |set| {
@@ -54,6 +63,7 @@ impl Change {
             + size_of::<Replaced>()
             + size_of_val(&program.memory[..])
             + program.source.as_ref().map_or(0, String::len)
+            + replaced.left.as_ref().map_or(0, String::len)
             + set
     }
 }
@@ -120,11 +130,13 @@ impl AppState {
 
             if (&program.memory, program.entry_point, &program.source)
                 == (&after.memory, after.entry_point, &after.source)
+                && before.breakpoints.as_ref().is_none_or(|before| *before == self.machine.breakpoints)
             {
                 return;
             }
         }
 
+        before.left = after.source;
         before.message.clone_from(&self.status_message);
         self.histories[self.preset].push(Change::Program(Box::new(before)));
     }
@@ -145,6 +157,17 @@ impl AppState {
             message: String::new(),
             program,
             breakpoints: text.then(|| self.machine.breakpoints.clone()),
+            left: None,
+        }
+    }
+
+    // The text a program left behind, if someone typed in it since.
+    fn typed_over(&self) -> Option<&Option<String>> {
+        match self.histories[self.preset].undo.back()? {
+            Change::Program(last) if last.breakpoints.is_some() && last.left.as_deref() != self.source.own() => {
+                Some(&last.left)
+            }
+            _ => None,
         }
     }
 
@@ -157,6 +180,10 @@ impl AppState {
 
     // What the button beside the message in the status bar undoes: only what the message tells.
     pub fn offers_undo(&self) -> Option<&str> {
+        if self.typed_over().is_some() {
+            return None;
+        }
+
         match self.histories[self.preset].undo.back()? {
             Change::Program(last) if last.breakpoints.is_some() && last.message == self.status_message => {
                 Some(&last.what)
@@ -167,6 +194,11 @@ impl AppState {
 
     pub fn undo(&mut self) {
         self.note_edits(true);
+
+        // What was typed goes back on its own first, not with the program it was typed over.
+        if let Some(text) = self.typed_over().cloned() {
+            self.histories[self.preset].undo.push_back(Change::Text(text));
+        }
 
         if let Some(change) = self.histories[self.preset].undo.pop_back() {
             let (what, change) = self.swap(change);
@@ -204,17 +236,25 @@ impl AppState {
             Change::Program(replaced) => {
                 let Replaced { what, program, breakpoints, .. } = *replaced;
                 let set: Option<&InstructionSet> = program.instruction_set.as_ref();
-                let now = self.replaced(what.clone(), breakpoints.is_some(), set.is_some());
+                let mut now = self.replaced(what.clone(), breakpoints.is_some(), set.is_some());
 
                 match breakpoints {
                     Some(breakpoints) => {
                         self.put(program);
                         self.machine.breakpoints = breakpoints;
+                        now.left = self.source.own().map(str::to_string);
                     }
                     None => self.put_memory(&program),
                 }
 
                 (what, Change::Program(Box::new(now)))
+            }
+
+            Change::Text(text) => {
+                let now = self.source.own().map(str::to_string);
+                self.source = Source::typed(&text.unwrap_or_default());
+
+                ("the changes to the text".to_string(), Change::Text(now))
             }
         }
     }
@@ -353,6 +393,43 @@ mod tests {
         edit(&mut state, 0, 1);
         state.status_message = "Memory cleared".to_string();
         assert_eq!(state.offers_undo(), None);
+    }
+
+    #[test]
+    fn a_text_typed_after_a_load_goes_back_before_the_load_does() {
+        let mut state = lmc();
+        let example = EXAMPLES.iter().find(|example| example.preset == 3).unwrap();
+        edit(&mut state, 0, 105);
+        state.load(example.program());
+        let (loaded, text) = (words(&state), state.source.text.clone());
+        assert!(state.offers_undo().is_some());
+
+        state.source.text = "INP ; mine\n".to_string();
+        assert_eq!(state.offers_undo(), None);
+
+        state.undo();
+        assert_eq!(state.status_message, "Undid the changes to the text");
+        assert_eq!((words(&state), &state.source.text), (loaded.clone(), &text));
+
+        state.undo();
+        assert_eq!(words(&state)[0], 105);
+
+        state.redo();
+        state.redo();
+        assert_eq!((words(&state), state.source.own()), (loaded, Some("INP ; mine\n")));
+    }
+
+    #[test]
+    fn a_program_loaded_again_gives_its_breakpoints_back() {
+        let mut state = lmc();
+        let example = EXAMPLES.iter().find(|example| example.preset == 3).unwrap();
+        state.load(example.program());
+        state.machine.breakpoints.insert(1);
+        state.load(example.program());
+        assert!(state.machine.breakpoints.is_empty());
+
+        state.undo();
+        assert!(state.machine.breakpoints.contains(&1));
     }
 
     // Undone cells would land in another program otherwise.

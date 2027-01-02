@@ -189,7 +189,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             if ui
                 .button("Erase all memory")
                 .on_hover_text(format!(
-                    "{} brings the program and its text back until the app is closed",
+                    "{} brings the program and its text back",
                     ui.ctx().format_shortcut(&UNDO)
                 ))
                 .clicked()
