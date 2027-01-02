@@ -276,8 +276,8 @@ const GUIDE: [(&str, &[Section]); 5] = [
                   *Micro Step* (F11) carries out only that one, *Step* finishes the instruction."),
         ]),
         ("By hand", &[
-            Text("In the advanced view every micro step is also a button, so the control unit \
-                  can be driven by hand."),
+            Text("In the advanced view every micro step the machine uses is also a button, so the \
+                  control unit can be driven by hand."),
             Rows(&[
                 ("Under the top bar", "The transfers of the address bus, on its arrows."),
                 ("Above the bottom bar", "The transfers of the data bus, on its arrows."),
@@ -286,14 +286,16 @@ const GUIDE: [(&str, &[Section]); 5] = [
                 ("ALU card", "The arithmetic, on the way from the data bus into the accumulator \
                               (ACC), and beside it the other micro steps."),
             ]),
-            Text("Steps only some machines use, like CARDIAC's `shift` or SAP-1's `cf:ins->pc`, \
-                  get their button when the loaded instruction set has them."),
+            Text("A step gets its button when an instruction of the loaded set or its fetch uses it, \
+                  like `shift` on CARDIAC. While a new instruction is recorded, the usual steps no \
+                  other one uses have buttons too, like `times` on Johnny."),
             Title("Values on the buses"),
             Text("The number on the address bus (top) and on the data bus (bottom) put a value on \
                   either bus directly. Like the accumulator in the ALU card, the data bus takes a \
                   whole word in the machine's radix, so on MARIE `FFFF` is -1."),
-            Text("The lamp in the ALU card says whether the accumulator is zero, which is what `TST`, \
-                  `JZ` and the `=0:` steps look at."),
+            Text("The lamp in the ALU card says whether the accumulator is zero, which is what the \
+                  `=0:` steps look at. A machine with flags, like SAP-1, has lamps for its carry \
+                  (`CF`) and zero (`ZF`) flags there instead, as its `JC` and `JZ` jump on those."),
         ]),
         ("Custom instructions", &[
             Title("Recording"),

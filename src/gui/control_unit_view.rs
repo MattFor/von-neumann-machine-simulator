@@ -169,18 +169,26 @@ fn diagram(ui: &mut Ui, machine: &mut Machine, card: Rect, ports: Ports, around:
     let text = ui.visuals().text_color();
     let lit = |on: bool, color: Color32| if on { address.active } else { color };
 
-    let ops = hand_ops(&machine.instruction_set, &BUTTONS);
-    let of = |group: &[MicroOp]| -> Vec<MicroOp> { ops.iter().copied().filter(|op| group.contains(op)).collect() };
+    // A recording adds buttons after the others. All have their places kept, so that none moves.
+    let recording = machine.recording.is_some();
+    let used = hand_ops(&machine.instruction_set, false, &BUTTONS);
+    let all = hand_ops(&machine.instruction_set, true, &BUTTONS);
+    let of = |group: &[MicroOp]| -> Vec<MicroOp> {
+        let mut ops: Vec<MicroOp> = all.iter().copied().filter(|op| group.contains(op)).collect();
+        ops.sort_by_key(|op| !used.contains(op));
+        ops
+    };
+    let shown = |op: &MicroOp| recording || used.contains(op);
     let counts = of(&COUNTS);
     let mut jumps = if ports.roomy { of(&CONDITIONAL_JUMPS) } else { Vec::new() };
     // The longest beside pc++, the shortest of the other column.
-    jumps.sort_by_key(|op| std::cmp::Reverse(op.info().0.len()));
-    let rest: Vec<MicroOp> = ops
+    jumps.sort_by_key(|op| (!used.contains(op), std::cmp::Reverse(op.info().0.len())));
+    let (rest, more): (Vec<MicroOp>, Vec<MicroOp>) = all
         .iter()
         .copied()
         .filter(|op| *op != MicroOp::InsToMc && !ENDS.contains(op) && !counts.contains(op) && !jumps.contains(op))
         .filter(|op| !(ports.roomy && *op == MicroOp::InsToPc))
-        .collect();
+        .partition(|op| used.contains(op));
 
     let under = counts.len().max(jumps.len()) as f32 * BUTTON_PITCH;
     let table_top = code.bottom() + (under + 10.0).max(48.0);
@@ -243,7 +251,10 @@ fn diagram(ui: &mut Ui, machine: &mut Machine, card: Rect, ports: Ports, around:
     let last_cell = format.cells() as i32 - 1;
     let field = radix_drag(&mut address_of_next, format, format.operand_digits).range(0..=last_cell);
 
-    if register(ui, pc, digits, address, jumped || counted, field)
+    // JumpI's way in is the address bus.
+    let from_bus = last == Some(MicroOp::AbToPc);
+
+    if register(ui, pc, digits, address, jumped || counted || from_bus, field)
         .on_hover_text("The program counter: the address of the next instruction; drag or double-click to change it")
         .changed()
     {
@@ -267,11 +278,11 @@ fn diagram(ui: &mut Ui, machine: &mut Machine, card: Rect, ports: Ports, around:
         // Both columns in the same rows, a jump no further right than the count beside it begins.
         let row = |index: usize| code.bottom() + 5.0 + index as f32 * BUTTON_PITCH;
 
-        for (index, op) in counts.iter().enumerate() {
+        for (index, op) in counts.iter().enumerate().filter(|(_, op)| shown(op)) {
             fired = fired.or(micro_button(ui, *op, pos2(right, row(index)), Align2::RIGHT_TOP));
         }
 
-        for (index, op) in jumps.iter().enumerate() {
+        for (index, op) in jumps.iter().enumerate().filter(|(_, op)| shown(op)) {
             let count = counts.get(index).map_or(0.0, |op| button_width(ui, *op) + 4.0);
             let edge = (middle.x + button_width(ui, *op) / 2.0).min(right - count);
             fired = fired.or(micro_button(ui, *op, pos2(edge, row(index)), Align2::RIGHT_TOP));
@@ -289,13 +300,17 @@ fn diagram(ui: &mut Ui, machine: &mut Machine, card: Rect, ports: Ports, around:
             tight_buttons(ui);
 
             let message = ui.horizontal_wrapped(|ui| {
-                for op in rest {
-                    let (label, hint) = op.info();
+                let mut buttons = |ui: &mut Ui, ops: Vec<MicroOp>| {
+                    for op in ops {
+                        let (label, hint) = op.info();
 
-                    if ui.button(label).on_hover_text(hint).clicked() {
-                        fired = Some(op);
+                        if ui.button(label).on_hover_text(hint).clicked() {
+                            fired = Some(op);
+                        }
                     }
-                }
+                };
+
+                buttons(ui, rest);
 
                 let message = entry_button(ui, machine);
 
@@ -304,7 +319,13 @@ fn diagram(ui: &mut Ui, machine: &mut Machine, card: Rect, ports: Ports, around:
                     ui.end_row();
                 }
 
-                record(ui, machine).or(message)
+                let message = record(ui, machine).or(message);
+
+                if recording {
+                    buttons(ui, more);
+                }
+
+                message
             });
 
             if let Some(steps) = &machine.recording {
@@ -375,11 +396,14 @@ fn steps_table(ui: &mut Ui, machine: &Machine, top: Rect) -> (f32, Option<MicroO
                 ui.painter().rect_filled(mark, 0.0, visuals.warn_fg_color);
             }
 
+            // The longest steps need more than the narrowest column has.
+            let size = ((width - 12.0) / label.len() as f32 / 0.6).clamp(1.0, 13.0);
+
             ui.painter().text(
                 pos2(left + 8.0, row.center().y),
                 Align2::LEFT_CENTER,
                 label,
-                FontId::monospace(13.0),
+                FontId::monospace(size),
                 text,
             );
             ui.interact(row, ui.scope_id().with(("step", column, index)), Sense::hover())
@@ -442,7 +466,8 @@ fn record(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
             .add(Button::new(label).selected(recording))
             .on_hover_text(
                 "Record a new instruction: every micro step button pressed is noted down, \
-                 and Finish adds them to the instruction set. End with pc++, then mc:=0",
+                 and Finish adds them to the instruction set. End with pc++, then mc:=0. \
+                 Until then the steps no other instruction uses have buttons too",
             )
             .clicked()
         {
@@ -486,6 +511,7 @@ fn record(ui: &mut Ui, machine: &mut Machine) -> Option<String> {
 mod tests {
     use super::super::tests::{nothing_overlaps, sets};
     use super::*;
+    use crate::machine::InstructionSet;
     use egui::Pos2;
 
     // What the card draws, in the window of the smallest size, of the usual one and a wide one.
@@ -519,6 +545,77 @@ mod tests {
                     machine.micro_step();
                 }
             }
+        }
+    }
+
+    // Pressing Record twice must not press another button the second time.
+    #[test]
+    fn a_recording_adds_buttons_and_moves_none() {
+        for set in sets() {
+            for width in [242.0, 337.0, 900.0] {
+                let ctx = egui::Context::default();
+                theme::apply(&ctx);
+
+                let card = Rect::from_min_size(Pos2::ZERO, vec2(width, 600.0));
+                let mut machine = Machine::new();
+                machine.instruction_set = set.clone();
+
+                let [before, during] = [None, Some(Vec::new())].map(|recording| {
+                    machine.recording = recording;
+
+                    let input = egui::RawInput { screen_rect: Some(card), ..Default::default() };
+                    let mut output = ctx.run_ui(input, |ui| {
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(card.shrink(MARGIN)), |ui| {
+                            show(ui, &mut machine, card);
+                        });
+                    });
+                    output.textures_delta.clear();
+
+                    let texts = output.shapes.iter().filter_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(text) => {
+                            Some((text.galley.text().to_string(), text.visual_bounding_rect().left_top()))
+                        }
+                        _ => None,
+                    });
+
+                    texts.collect::<Vec<_>>()
+                });
+
+                for (text, at) in before {
+                    let now = if text == "Record" { "Finish" } else { &text };
+                    let stayed = during.iter().any(|(other, to)| other == now && (*to - at).length() < 1.5);
+
+                    assert!(stayed, "{} {width}: {text}", set.name);
+                }
+            }
+        }
+    }
+
+    // It changed the program counter without lighting it up.
+    #[test]
+    fn every_step_that_sets_the_program_counter_lights_it_up() {
+        for op in [MicroOp::AbToPc, MicroOp::InsToPc, MicroOp::PcInc, MicroOp::PcToAb] {
+            let ctx = egui::Context::default();
+            let card = Rect::from_min_size(Pos2::ZERO, vec2(337.0, 600.0));
+            let mut machine = Machine::new();
+            machine.instruction_set = InstructionSet::marie();
+            machine.cpu.mar = 7;
+            machine.cpu.ir = 0x9008;
+            machine.manual(op);
+
+            let input = egui::RawInput { screen_rect: Some(card), ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                show(ui, &mut machine, card);
+            });
+            output.textures_delta.clear();
+
+            let active = theme::address_bus(ctx.global_style().visuals.dark_mode).active;
+            let lit = output.shapes.iter().any(|clipped| match &clipped.shape {
+                egui::Shape::Rect(shape) => shape.stroke == Stroke::new(2.0, active),
+                _ => false,
+            });
+
+            assert_eq!(lit, op != MicroOp::PcToAb, "{op:?}");
         }
     }
 

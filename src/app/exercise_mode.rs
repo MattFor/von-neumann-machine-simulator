@@ -204,7 +204,7 @@ fn erase_dialog(ui: &mut Ui, state: &mut AppState) {
         ui.add_space(4.0);
         ui.label(format!(
             "The program on the {machine} machine and its text make room for the solution. {} on \
-             the Machine tab brings them back until the app is closed.",
+             the Machine tab brings them back.",
             ui.ctx().format_shortcut(&controls::UNDO)
         ));
         ui.add_space(12.0);

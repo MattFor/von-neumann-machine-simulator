@@ -57,10 +57,11 @@ where the screen has no room for more.
   machines loses none.
 - **Undo**: `Ctrl+Z` takes back changes made by hand, up to 100 of them on each machine: an
   edited cell, **Clear**, a program loaded over another one, or a text put into the memory. The
-  program comes back with its text and breakpoints, ready to start. After **Clear** or a load the
-  status bar has an **Undo** button too. In a text or number field the keys undo the typing
-  there. The steps of a run are for **Back**. Changes to the instruction set, and the program
-  counter or accumulator set by hand, can't be undone. Closing the app forgets the changes.
+  program comes back with its text and breakpoints, ready to start. Text typed since then goes
+  back first, on its own. After **Clear** or a load the status bar has an **Undo** button too.
+  In a text or number field the keys undo the typing there. The steps of a run are for
+  **Back**. Changes to the instruction set, and the program counter or accumulator set by
+  hand, can't be undone. Closing the app forgets the changes.
 - **Registers**: the ones the last step changed are highlighted. A machine with flags,
   like SAP-1, also shows its carry (`CF`) and zero (`ZF`) flags. Hover over a number to read
   it in decimal, hex and binary. Under **Next** stands what the next instruction will do,
@@ -78,11 +79,13 @@ where the screen has no room for more.
   below, and its operand goes on to the address bus or, in a jump, to the program counter
   (PC). **Micro Step** does the marked step. Every micro step the loaded set uses is also a
   button, most of them on the arrow they send a value along, so the machine can be driven by
-  hand, and **Record** turns the buttons pressed into a new instruction. **Set entry** makes
-  the program counter the address **Reset** starts from.
+  hand, and **Record** turns the buttons pressed into a new instruction. While it records, the
+  usual steps no other instruction uses have buttons too. **Set entry** makes the program
+  counter the address **Reset** starts from.
 - **ALU** (advanced view): the accumulator (ACC). The arithmetic sits on the way a number
   takes from the data bus into it, and beside it are the other micro steps. The lamp in
-  the corner tells whether the accumulator is zero.
+  the corner tells whether the accumulator is zero. A machine with flags, like SAP-1, has a
+  lamp for its carry (`CF`) and one for its zero flag (`ZF`) there, which its jumps test.
 - **Instruction Set**: rename instructions, change their codes or add custom
   aliases, and save the set as JSON or as Johnny's `.mc` microcode. An instruction
   set to `Custom` has its micro steps edited right there, and so does the fetch. The button
